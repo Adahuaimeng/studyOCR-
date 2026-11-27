@@ -12,7 +12,7 @@ from zipfile import ZIP_DEFLATED, ZipFile
 
 PACKAGING = Path(__file__).resolve().parent
 PROJECT = PACKAGING.parent
-RELEASE = "StudyOCR-1.3.0-rc.1-win-x64"
+RELEASE = "StudyOCR-1.3.0-rc.2-win-x64"
 
 
 def collect_notices(destination):
@@ -62,6 +62,7 @@ def build(output):
                        stdout=subprocess.DEVNULL, timeout=30)
         copy2(PACKAGING / "便携版使用说明.txt", bundle / "使用说明.txt")
         copy2(PROJECT / "外部AI调用说明.md", bundle / "外部AI调用说明.md")
+        copy2(PROJECT / "阶段缺陷说明.md", bundle / "阶段缺陷说明.md")
         notices = bundle / "licenses"
         notices.mkdir()
         collect_notices(notices)
