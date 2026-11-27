@@ -58,12 +58,32 @@ class Question:
         return self.edited(dict.fromkeys((*self.parts, *other.parts)))
 
 
+def part_data(part):
+    return {"page_id": part.page_id, "bounds": [part.bounds.left, part.bounds.top,
+                                               part.bounds.right, part.bounds.bottom],
+            "role": part.role.value}
+
+
 def question_data(question):
-    return {"id": question.id, "label": question.label, "manual": question.manual, "parts": [
-        {"page_id": part.page_id, "bounds": [part.bounds.left, part.bounds.top,
-                                            part.bounds.right, part.bounds.bottom],
-         "role": part.role.value} for part in question.parts
-    ]}
+    return {"id": question.id, "label": question.label, "manual": question.manual,
+            "parts": [part_data(part) for part in question.parts]}
+
+
+def read_parts(entries, pages):
+    if not isinstance(entries, list) or not entries:
+        raise ValueError("工作稿中的原图区域列表无效")
+    parts = []
+    for entry in entries:
+        coords = entry["bounds"]
+        if len(coords) != 4 or any(type(value) is not int for value in coords):
+            raise ValueError("工作稿中的原图区域无效")
+        part = QuestionPart(entry["page_id"], Rect(*coords), QuestionRole(entry["role"]))
+        page = pages[part.page_id]
+        box = part.display_bounds(page)
+        if box.intersection(page.bounds) != box:
+            raise ValueError("工作稿中的区域超出原图")
+        parts.append(part)
+    return tuple(parts)
 
 
 def read_questions(items, pages):
@@ -74,19 +94,8 @@ def read_questions(items, pages):
     for item in items:
         key, label, manual = item["id"], item["label"], item["manual"]
         if (not isinstance(key, str) or not key or ":" in key or key in ids or not isinstance(label, str)
-                or type(manual) is not bool or not isinstance(item["parts"], list) or not item["parts"]):
+                or type(manual) is not bool):
             raise ValueError("工作稿中的题目信息无效")
-        parts = []
-        for entry in item["parts"]:
-            coords = entry["bounds"]
-            if len(coords) != 4 or any(type(value) is not int for value in coords):
-                raise ValueError("工作稿中的题目区域无效")
-            part = QuestionPart(entry["page_id"], Rect(*coords), QuestionRole(entry["role"]))
-            page = pages[part.page_id]
-            box = part.display_bounds(page)
-            if box.intersection(page.bounds) != box:
-                raise ValueError("工作稿中的题目区域超出原图")
-            parts.append(part)
-        questions.append(Question(key, label, tuple(parts), manual))
+        questions.append(Question(key, label, read_parts(item["parts"], pages), manual))
         ids.add(key)
     return tuple(questions)
