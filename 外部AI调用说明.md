@@ -128,6 +128,8 @@ Agent 可按识别结果修订文字或类别。把以下 JSON 保存为 `修改
 
 `inspect --source-map` 附加 `source_map`，提供页面、错题选区和已保存的自选导出顺序。默认 JSON v1 结构照常可用。
 
+`inspect --questions` 会附加工作稿中已保存的 `questions`。每题含 `id`、`label`、人工处理标志 `manual` 和有序 `parts`。区域使用 `page_id`、`bounds` 与 `role`（`stem`、`option`、`answer`、`analysis`、`figure`）。`bounds` 是 EXIF 校正后、软件旋转前的对应页面像素坐标，与该来源页的 `input_bounds` 同一坐标系。派生拆分页的坐标以该子页为起点，可通过 `--source-map` 查询父页与切线。旧稿或尚未保存分区时返回空数组。
+
 - `source_id` 是工作稿页面 ID，`sheet_name` 可为错题选区名称。`bounds` 是软件当前显示方向下的整页坐标，`input_bounds` 是图片导入并应用初始显示方向后、软件旋转前的坐标。两者均为 `[left, top, right, bottom]` 像素矩形。
 - `block_id` 用于关联同一页上的文字行、原生对象和生成块。文字或类别校对、保存重开、软件旋转以及切换导出预设时，原图范围相同的来源可继续关联。重新识别改变原图区间，或手动拆并改变边界时，新的块可能得到新的 ID。发送修改仍使用最近一次 `inspect` 返回的 `line_id`，已有校对协议继续有效。
 - `lines` 与 `objects` 表示当前范围内外可核对的文字与原生对象，其中 `state` 区分人工确认与识别结果，原生对象用 `in_scope` 标识有无落在当前识别范围。`ocr_text` 可保留首次修改前的 OCR，人工补录或历史稿没有原始证据时允许为空。`suggestions` 是结构候选，`suppressed_ocr` 是重识别时被人工确认覆盖的候选，`inactive_confirmations` 是留在工作稿中的选区外确认。

@@ -40,3 +40,12 @@ python -m tests.acceptance_45 ".\发布 版本四\新验收目录" --samples ".\
 ```
 
 输出目录需要尚未存在。省略 `--samples` 时，低光批次用程序生成的照片。印刷件评分逐份检查导航标题、正文词句与顺序、应保留的表格和阻断性排版问题，合格线为 85%。示例 Word 在评分结束后可加入人工确认表格，验收 JSON 会注明。已有照片样例、原文件和源工作稿由本地命令读取。
+
+5.1 题目分区测试与验收命令如下。
+
+```powershell
+python -m unittest tests.test_question_regions -v
+python -X utf8 -m tests.question_boundary_acceptance --font C:/Windows/Fonts/msyh.ttc
+```
+
+验收脚本现场生成 12 页、60 道有坐标标注的题，跑本地 OCR 后按页匹配起始边界。纵向偏差上限 20 像素，横向 55 像素，每个标注只匹配一次。额外候选计为误报，漏题计为漏报。必保图必须归属正确题目并覆盖标注面积的至少 80%。报告逐页列出漏题、额外候选和图表检查，生成样卷的结果与实拍抽查分开记录。
