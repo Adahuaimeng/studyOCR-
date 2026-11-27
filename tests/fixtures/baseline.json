@@ -74,7 +74,9 @@
         75,
         125,
         93
-      ]
+      ],
+      "handout_pdf_pages": 9,
+      "handout_picture_assets": 9
     },
     {
       "group": "basic",
@@ -95,6 +97,38 @@
           "path": "examples/images/basic/混合体.jpg",
           "sha256": "7ac0fe8d8f471013a9c2f8ed8d90c861647a1f78d289da7c6cbe415a6e61b9fc"
         }
+      ],
+      "rotations": [
+        0,
+        0,
+        0,
+        270
+      ],
+      "line_counts": [
+        85,
+        15,
+        31,
+        129
+      ],
+      "line_kinds": [
+        [
+          "handwritten",
+          "printed",
+          "review"
+        ],
+        [
+          "handwritten",
+          "review"
+        ],
+        [
+          "printed",
+          "review"
+        ],
+        [
+          "handwritten",
+          "printed",
+          "review"
+        ]
       ]
     }
   ],

@@ -1,0 +1,1 @@
+"""StudyOCR regression checks."""
