@@ -12,7 +12,7 @@ from zipfile import ZIP_DEFLATED, ZipFile
 
 PACKAGING = Path(__file__).resolve().parent
 PROJECT = PACKAGING.parent
-RELEASE = "StudyOCR-1.2.0-win-x64"
+RELEASE = "StudyOCR-1.3.0-rc.1-win-x64"
 
 
 def collect_notices(destination):
