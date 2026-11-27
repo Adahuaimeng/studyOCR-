@@ -32,3 +32,11 @@ python -m tests.baseline --warm --portable ".\发布 版本三\StudyOCR-1.2.0-wi
 扫描 PDF 导入、单页故障、纠偏坐标、原图保真和双页切换可用 `python -m unittest tests.test_scan_import -v` 复跑。用例现场生成图像型 PDF。
 
 用 `python -m unittest tests.test_quick_workflow -v` 检查快速推荐、自选顺序、双轨导出与空页处理。验证桌面时，导入两页扫描 PDF 后点击推荐，等待照片预览并保存。随后用「其他结果」预览 A4 Word 并保存，核对两份输出的页序及 Word 结构。另点「原图复核」检查是否能定位。首次保存对话框和人工复核单列。
+
+第四阶段发布验收使用十个独立批次。
+
+```powershell
+python -m tests.acceptance_45 ".\发布 版本四\新验收目录" --samples ".\测试图片"
+```
+
+输出目录需要尚未存在。省略 `--samples` 时，低光批次用程序生成的照片。印刷件评分逐份检查导航标题、正文词句与顺序、应保留的表格和阻断性排版问题，合格线为 85%。示例 Word 在评分结束后可加入人工确认表格，验收 JSON 会注明。已有照片样例、原文件和源工作稿由本地命令读取。
