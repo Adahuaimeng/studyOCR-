@@ -130,6 +130,8 @@ Agent 可按识别结果修订文字或类别。把以下 JSON 保存为 `修改
 
 `inspect --questions` 会附加工作稿中已保存的 `questions`。每题含 `id`、`label`、人工处理标志 `manual` 和有序 `parts`。区域使用 `page_id`、`bounds` 与 `role`（`stem`、`option`、`answer`、`analysis`、`figure`）。`bounds` 是 EXIF 校正后、软件旋转前的对应页面像素坐标，与该来源页的 `input_bounds` 同一坐标系。派生拆分页的坐标以该子页为起点，可通过 `--source-map` 查询父页与切线。旧稿或尚未保存分区时返回空数组。
 
+题干或选项在桌面校订了练习正文时，区域会带可选的 `worksheet_text`。生成学生、教师练习时用该文字重建对应区域，原图和 OCR 仍可在工作稿中追溯。
+
 `inspect --notebook` 按工作稿内的显示顺序附加 `notebook`。条目类型 `kind` 为 `question`（错题）或 `note`（手写笔记），整理方式 `mode` 为 `transcript`、`image` 或 `index`。`subject`、`chapter`、`topics` 对应学科、章节和知识点。`transcript` 字段携带已保存的转写正文，`sources` 使用与题目分区相同的页面坐标。从题目分区收录时，`question_id` 记录收录时的题目 ID，`sources` 保留该次收录的原图位置。可和 `--source-map` 一起使用。
 
 将已人工确认的原生、行内及表格公式导出为 UTF-8 片段时，可使用 `formulas`。跟随已保存的自选页序时加 `--scope custom`。返回的 JSON 给出公式个数和输出文件位置。
