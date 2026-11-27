@@ -12,7 +12,7 @@ from exports import save_docx_sheets
 from formula_export import confirmed_formulas, latex_source
 from ocr_core import Rect, Scan, TextKind, TextLine
 from study import BlockFormat, Extraction, StructuredBlock, StudyDraft, StudyPage, rotate_page, write_draft
-from tests.formula_trial import grade
+from tests.formula_trial import category, grade
 
 
 def fixture():
@@ -82,4 +82,5 @@ class FormulaExportTest(unittest.TestCase):
         self.assertEqual(grade(r"\frac{1}{2}", r"{\dfrac{1}{2}}"), "native")
         self.assertEqual(grade(r"\frac{1}{2}", r"\frac{2}{1}"), "incorrect")
         self.assertEqual(grade(r"\sum_{n=0}^{5}n", r"\sum_{n=0}^{5}n"), "display_only")
+        self.assertEqual(category(r"\sum_{n=0}^{5}n"), "large_operator")
         self.assertEqual(grade("x=1", ""), "review")

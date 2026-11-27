@@ -17,6 +17,7 @@ from xml.etree import ElementTree
 
 INK = "{http://www.w3.org/2003/InkML}"
 COUNT = 60
+DECODE_LIMIT = 96
 SIZING = re.compile(r"\\(?:left|right)\s*\.|\\(?:left|right|big[lrm]?|Big[lrm]?|bigg[lrm]?|Bigg[lrm]?)(?![A-Za-z])")
 TOKEN = re.compile(r"\\[A-Za-z]+|\\.|[^\s]")
 ALIASES = {r"\dfrac": r"\frac", r"\tfrac": r"\frac", r"\le": r"\leq",
@@ -34,7 +35,7 @@ class Sample:
 
 def category(latex):
     flags = (
-        ("large_operator", r"\\(?:sum|int|prod|lim)\b"),
+        ("large_operator", r"\\(?:sum|int|prod|lim)(?![A-Za-z])"),
         ("fraction", r"\\(?:[dt]?)frac\b"),
         ("radical", r"\\sqrt\b"),
         ("script", r"[_^]"),
@@ -138,10 +139,17 @@ def prepare(archive, folder):
 def candidate_worker(folder, weights):
     from importlib.metadata import version
     import numpy as np
+    import yaml
     from rapid_latex_ocr import LaTeXOCR
+    from rapid_latex_ocr.main import DEFAULT_CONFIG
 
     np.random.seed(54)
-    model = LaTeXOCR(image_resizer_path=weights / "image_resizer.onnx", encoder_path=weights / "encoder.onnx",
+    config = yaml.safe_load(DEFAULT_CONFIG.read_text(encoding="utf-8"))
+    config["max_seq_len"] = DECODE_LIMIT
+    config_path = folder / "candidate.yaml"
+    config_path.write_text(yaml.safe_dump(config), encoding="utf-8")
+    model = LaTeXOCR(config_path=config_path, image_resizer_path=weights / "image_resizer.onnx",
+                    encoder_path=weights / "encoder.onnx",
                     decoder_path=weights / "decoder.onnx", tokenizer_json=weights / "tokenizer.json")
     samples = json.loads((folder / "samples.json").read_text(encoding="utf-8"))
     with (folder / "candidate.jsonl").open("x", encoding="utf-8") as output:
@@ -232,6 +240,7 @@ def score(folder):
     details = []
     groups = {}
     for index, sample in enumerate(samples):
+        sample["category"] = category(sample["expected"])
         grades = {}
         for method, rows in runs.items():
             result = rows[index]
