@@ -132,6 +132,12 @@ Agent 可按识别结果修订文字或类别。把以下 JSON 保存为 `修改
 
 `inspect --notebook` 按工作稿内的显示顺序附加 `notebook`。条目类型 `kind` 为 `question`（错题）或 `note`（手写笔记），整理方式 `mode` 为 `transcript`、`image` 或 `index`。`subject`、`chapter`、`topics` 对应学科、章节和知识点。`transcript` 字段携带已保存的转写正文，`sources` 使用与题目分区相同的页面坐标。从题目分区收录时，`question_id` 记录收录时的题目 ID，`sources` 保留该次收录的原图位置。可和 `--source-map` 一起使用。
 
+将已人工确认的原生、行内及表格公式导出为 UTF-8 片段时，可使用 `formulas`。跟随已保存的自选页序时加 `--scope custom`。返回的 JSON 给出公式个数和输出文件位置。
+
+```powershell
+& $ocr formulas .\练习.ocrproj --latex .\公式.tex
+```
+
 - `source_id` 是工作稿页面 ID，`sheet_name` 可为错题选区名称。`bounds` 是软件当前显示方向下的整页坐标，`input_bounds` 是图片导入并应用初始显示方向后、软件旋转前的坐标。两者均为 `[left, top, right, bottom]` 像素矩形。
 - `block_id` 用于关联同一页上的文字行、原生对象和生成块。文字或类别校对、保存重开、软件旋转以及切换导出预设时，原图范围相同的来源可继续关联。重新识别改变原图区间，或手动拆并改变边界时，新的块可能得到新的 ID。发送修改仍使用最近一次 `inspect` 返回的 `line_id`，已有校对协议继续有效。
 - `lines` 与 `objects` 表示当前范围内外可核对的文字与原生对象，其中 `state` 区分人工确认与识别结果，原生对象用 `in_scope` 标识有无落在当前识别范围。`ocr_text` 可保留首次修改前的 OCR，人工补录或历史稿没有原始证据时允许为空。`suggestions` 是结构候选，`suppressed_ocr` 是重识别时被人工确认覆盖的候选，`inactive_confirmations` 是留在工作稿中的选区外确认。

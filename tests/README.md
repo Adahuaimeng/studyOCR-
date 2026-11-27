@@ -53,3 +53,5 @@ python -X utf8 -m tests.question_boundary_acceptance --font C:/Windows/Fonts/msy
 用 `python -m unittest tests.test_study_notebook -v` 复核三种整理方式、手写转写顺序、标签、旋转和重排后重开，以及 Agent 可选字段。桌面可用一条跨页错题、一条框选笔记和一条旧导出选区分别验证三种方式，重排后保存并重开，逐一返回原图或对比裁片。
 
 用 `python -m unittest tests.test_worksheet -v` 核对学生版和教师版的 Word、PDF、题序与图表。用例检查正文、PDF 搜索文字、内嵌图片、附带数据，以及答案区域与文字同一行、压到图表或位于旋转拆分页时的提示。桌面在预览中逐题核对后成对导出，另用一题故意让图表跨到答案区，验证可回原图以及教师版仍可单独导出。
+
+用 `python -m unittest tests.test_formula_export -v` 检查已确认公式的 OMML、LaTeX、自选页序及坐标。公式识别的本地试验及独立候选环境见 [本地公式试验报告](../本地公式试验报告.md)。
