@@ -25,6 +25,7 @@ from ocr_core import LocalOcr, Rect, TextKind, TextLine, open_image
 from ocr_quality import ScanAttempt, quality_result, recognize_page, rotated_bounds
 from pdf_import import read_pdf_pages
 from preprocess_ui import PreprocessDialog
+from question_ui import QuestionPanel
 from quick_workflow import QuickPreset, needs_quick_review, page_failed, quick_scope
 from reconstruction import reconstruction_queue, selection_proposal, validate_confirmation
 from structured import structured_text
@@ -88,6 +89,15 @@ class ImagePreview(ttk.Frame):
     def set_zoom(self, zoom):
         self.zoom = zoom
         self.draw()
+
+    def center_on(self, bounds):
+        _, _, width, height = map(int, self.canvas.cget("scrollregion").split())
+        x, y = self.offset
+        sx, sy = self.scale
+        center_x = x + (bounds.left + bounds.right) / 2 * sx
+        center_y = y + bounds.center_y * sy
+        self.canvas.xview_moveto((center_x - self.canvas.winfo_width() / 2) / width)
+        self.canvas.yview_moveto((center_y - self.canvas.winfo_height() / 2) / height)
 
     def draw(self):
         self.canvas.delete("all")
@@ -545,6 +555,8 @@ class Application:
             self.link_caption, self.unlink_caption, self.table_grid_button, self.ai_request,
         ))
 
+        self.question_panel = QuestionPanel(self.result_tabs, self)
+        self.result_tabs.add(self.question_panel, text="题目分区")
         collection = self.collection_panel = ttk.Frame(self.result_tabs, padding=8)
         self.result_tabs.add(collection, text="错题集")
         ttk.Label(collection, textvariable=self.collection_title).pack(anchor="w")
@@ -714,6 +726,7 @@ class Application:
         view_menu.add_command(label="自定义快捷栏…", command=self.customize_shortcuts)
         view_menu.add_separator()
         view_menu.add_command(label="识别结果", command=self.show_ocr_panel)
+        view_menu.add_command(label="题目分区", command=lambda: self.result_tabs.select(self.question_panel))
         for button in (self.show_collection, self.previous_page, self.next_page,
                        self.word_preview_button, self.pdf_preview_button):
             self.add_menu_button(view_menu, button)
@@ -727,7 +740,8 @@ class Application:
         options.add_checkbutton(label="自动保留图表", variable=self.auto_figures, command=self.refresh_regions)
         help_menu.add_command(label="工作区使用说明", command=lambda: messagebox.showinfo(
             "工作区使用说明", "点「展开工具」打开识别和原图选项。\n"
-            "在「视图 → 自定义快捷栏」选择常用按钮，右侧可切换识别结果和错题集。\n"
+            "在「视图 → 自定义快捷栏」选择常用按钮，右侧可切换识别结果、题目分区和错题集。\n"
+            "识别后在「题目分区」检测题目，双击区域回原图。「调整」可用框选修正范围。\n"
             "在「编辑」或右侧「文档」菜单选择并排编辑或独立窗口。", parent=self.root,
         ))
         help_menu.add_command(label="外部 AI Agent 调用说明", command=self.show_agent_help)
@@ -2277,6 +2291,7 @@ class Application:
 
     def load_workspace(self, candidate, path, journal=None):
         self.draft, self.draft_path, self.batch_journal = candidate, path, journal
+        self.question_panel.reset()
         self.last_layout_report = None
         if candidate.export_order:
             self.target.set(CUSTOM_PAGES)

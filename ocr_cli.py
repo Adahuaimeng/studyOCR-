@@ -22,6 +22,7 @@ from illustrations import illustration_role, pixel_area
 from ocr_core import LocalOcr, Rect, TextKind, open_image
 from ocr_quality import ROTATIONS, quality_result, recognize_page
 from page_structure import text_blocks
+from question_regions import question_data
 from reconstruction import reconstruction_queue, validate_confirmation
 from study import (BlockFormat, Extraction, MAX_PAGES, MAX_PIXELS, StructuredBlock, StudyDraft,
                    StudyPage, apply_scan, read_draft, rotate_page, set_reviewed_lines, source_path_key, write_draft)
@@ -268,6 +269,8 @@ def inspect(args):
         sources["export_order"] = list(draft.export_order)
         sources["active_document_order"] = [page.id for page in draft.document_pages()]
         data["source_map"] = sources
+    if args.questions:
+        data["questions"] = [question_data(question) for question in draft.questions]
     return publish_result(data, targets)
 
 
@@ -521,6 +524,7 @@ def build_parser():
     read.add_argument("project", type=Path)
     read.add_argument("--document-flow", action="store_true", help="附加 A4 讲义文档流和行内公式")
     read.add_argument("--source-map", action="store_true", help="附加工作稿页、确认记录和原图坐标")
+    read.add_argument("--questions", action="store_true", help="附加工作稿中已保存的题目分区")
     change = commands.add_parser("edit", help="按 line_id 校对文字或类别，另存工作稿")
     change.add_argument("project", type=Path)
     change.add_argument("--edits", type=Path, required=True)
