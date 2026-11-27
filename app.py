@@ -6,6 +6,7 @@ from pathlib import Path
 from queue import Empty, Queue
 from shutil import copyfile
 from threading import Event, Thread
+from typing import Callable
 import tkinter as tk
 from tkinter import filedialog, messagebox, simpledialog, ttk
 from tkinter.scrolledtext import ScrolledText
@@ -24,6 +25,7 @@ from ocr_core import LocalOcr, Rect, TextKind, TextLine, open_image
 from ocr_quality import ScanAttempt, quality_result, recognize_page, rotated_bounds
 from pdf_import import read_pdf_pages
 from preprocess_ui import PreprocessDialog
+from quick_workflow import QuickPreset, needs_quick_review, page_failed, quick_scope
 from reconstruction import reconstruction_queue, selection_proposal, validate_confirmation
 from structured import structured_text
 from table_review_ui import TableReviewDialog
@@ -297,6 +299,7 @@ class BatchProgress:
     cancel: Event = field(default_factory=Event)
     done: int = 0
     errors: list[str] = field(default_factory=list)
+    on_complete: Callable[[], None] | None = None
 
 
 class Application:
@@ -399,6 +402,7 @@ class Application:
             ("cancel_batch_button", "停止批量识别", self.stop_batch),
             ("recover_batch_button", "恢复上次批量任务…", self.recover_batch),
             ("organize_button", "一键整理为 A4 讲义", lambda: self.start_batch(organize=True)),
+            ("quick_button", "快速生成文档", self.open_quick_document),
             ("choose_export_pages", "自选导出页面…", self.choose_export_pages_dialog),
             ("set_handout_title", "设置本页讲义标题…", self.set_page_handout_title),
             ("camera_button", "摄像头拍照", self.open_camera),
@@ -493,12 +497,13 @@ class Application:
         ttk.Style(self.root).configure("Workspace.TNotebook.Tab", padding=(4, 3))
         self.result_tabs = ttk.Notebook(result_side, style="Workspace.TNotebook")
         self.result_tabs.pack(fill="both", expand=True)
+        self.build_quick_panel(result_side)
         self.ocr_panel = ttk.Frame(self.result_tabs, padding=5)
         self.result_tabs.add(self.ocr_panel, text="识别结果")
         ttk.Label(self.ocr_panel, textvariable=self.scope, font=("Microsoft YaHei UI", 11, "bold")).pack(
             anchor="w", pady=(2, 5)
         )
-        notebook = ttk.Notebook(self.ocr_panel)
+        notebook = self.review_tabs = ttk.Notebook(self.ocr_panel)
         review = ttk.Frame(notebook)
         textview = ttk.Frame(notebook)
         notebook.add(review, text="原图校对")
@@ -674,6 +679,7 @@ class Application:
         file_menu.add_separator()
         for button in (self.open_draft_button, self.save_draft_button, self.word_button, self.pdf_button):
             self.add_menu_button(file_menu, button)
+        self.add_menu_button(file_menu, self.quick_button)
         self.add_menu_button(file_menu, self.full_button)
         self.add_menu_button(file_menu, self.crop_button)
         self.add_menu_button(file_menu, self.retry_button)
@@ -1088,6 +1094,10 @@ class Application:
         spec = self.checked_document_options(suffix)
         if spec is None:
             return
+        self.launch_document(spec, preview=preview, embedded=embedded)
+
+    def launch_document(self, spec, *, preview=False, embedded=False):
+        suffix = spec.suffix
         self.document_job = Queue(maxsize=1)
         inbox = self.document_job
         name = "Word" if suffix == ".docx" else "PDF"
@@ -1102,6 +1112,91 @@ class Application:
 
         Thread(target=work, daemon=True).start()
         self.root.after(80, self.finish_document, suffix, preview, embedded)
+
+    def build_quick_panel(self, parent):
+        panel = self.quick_panel = ttk.Frame(parent, padding=(5, 2, 5, 5))
+        self.quick_reason = ttk.Label(panel, foreground="#28547f")
+        self.quick_reason.pack(fill="x", pady=(0, 2))
+        self.quick_summary = ttk.Label(panel)
+        self.quick_summary.pack(fill="x", pady=(0, 4))
+        panel.bind("<Configure>", lambda event: (
+            self.quick_reason.configure(wraplength=max(1, event.width - 10)),
+            self.quick_summary.configure(wraplength=max(1, event.width - 10))))
+        controls = ttk.Frame(panel)
+        controls.pack(fill="x")
+        self.quick_preview = ttk.Button(controls, command=self.open_quick_document)
+        self.quick_preview.pack(side="left")
+        self.quick_alternatives = ttk.Menubutton(controls, text="其他结果")
+        menu = tk.Menu(self.quick_alternatives, tearoff=False)
+        for preset in QuickPreset:
+            menu.add_command(label=preset.value, command=lambda kind=preset: self.open_quick_document(kind))
+        self.quick_alternatives.configure(menu=menu)
+        self.quick_alternatives.pack(side="left", padx=5)
+        self.quick_review = ttk.Button(controls, text="原图复核", command=self.open_quick_review)
+        self.quick_review.pack(side="left")
+
+    def selected_quick_scope(self):
+        scope = {CUSTOM_PAGES: "custom", COLLECTION: "collection"}.get(self.target.get(), "pages")
+        return quick_scope(self.draft, scope)
+
+    def refresh_quick_panel(self):
+        scope = self.selected_quick_scope()
+        if not scope.page_count:
+            self.quick_panel.pack_forget()
+            return
+        if not self.quick_panel.winfo_manager():
+            self.quick_panel.pack(before=self.result_tabs, fill="x")
+        preset, reason = scope.recommendation()
+        self.quick_reason.configure(text=f"推荐{preset.value} · {reason}")
+        self.quick_summary.configure(text=scope.review_summary())
+        self.quick_preview.configure(text={
+            QuickPreset.PHOTO: "预览照片 PDF", QuickPreset.EDITABLE: "打开 Word 编辑",
+            QuickPreset.HANDOUT: "预览 A4 Word",
+        }[preset])
+        state = "disabled" if self.busy or self.document_job is not None else "normal"
+        for widget in (self.quick_preview, self.quick_alternatives, self.quick_review):
+            widget.configure(state=state)
+
+    def open_quick_document(self, preset=None):
+        if self.busy or self.document_job is not None:
+            return
+        scope = self.selected_quick_scope()
+        if not scope.page_count:
+            return
+        preset = preset or scope.recommendation()[0]
+        auto_figures, cover, contents = (option.get() for option in
+                                         (self.auto_figures, self.handout_cover, self.handout_contents))
+
+        def show():
+            try:
+                spec = scope.document(preset, auto_figures=auto_figures, cover=cover, contents=contents)
+            except ValueError as error:
+                self.status.set(str(error))
+                return
+            editable = preset == QuickPreset.EDITABLE
+            self.launch_document(spec, preview=not editable, embedded=editable)
+
+        page_ids = tuple(page.id for page in scope.pending if preset != QuickPreset.PHOTO or not page_failed(page))
+        if page_ids:
+            self.start_batch(page_ids=page_ids, on_complete=show)
+        else:
+            show()
+
+    def open_quick_review(self):
+        scope = self.selected_quick_scope()
+        if self.busy or not scope.pages:
+            return
+        page = next((item for item in scope.pages if item.scan and any(needs_quick_review(line)
+                                                                     for line in item.scan.lines)),
+                    (scope.pending or scope.pages)[0])
+        self.result_tabs.select(self.ocr_panel)
+        self.review_tabs.select(0)
+        self.review_filter.set(REVIEW_PENDING)
+        self.display_page(next(i for i, item in enumerate(self.draft.pages) if item is page))
+        if keys := self.results.get_children():
+            self.select_result(keys[0])
+        elif not page.scan:
+            self.status.set(f"{page.name} · 尚无识别结果，可识别整图或框选区域")
 
     def finish_document(self, suffix, preview, embedded):
         try:
@@ -1410,6 +1505,7 @@ class Application:
             (self.cancel_batch_button, self.batch is not None and not self.batch.cancel.is_set()),
             (self.recover_batch_button, ready),
             (self.organize_button, ready and has_page and self.document_job is None),
+            (self.quick_button, ready and self.document_job is None and bool(self.selected_quick_scope().page_count)),
             (self.save_draft_button, ready and has_page),
             (self.previous_page, ready and self.draft.active_index > 0),
             (self.next_page, ready and self.draft.active_index + 1 < len(self.draft.pages)),
@@ -1458,6 +1554,7 @@ class Application:
         self.pages.configure(state="readonly" if ready and has_page else "disabled")
         for menu, index, button in self.menu_controls:
             menu.entryconfigure(index, state=button.state)
+        self.refresh_quick_panel()
 
     def retry_page(self):
         choices = {"自动判断": "auto", "保持当前方向": "keep", "顺时针 90°": "90",
@@ -1544,19 +1641,25 @@ class Application:
         Thread(target=worker, daemon=True).start()
         self.root.after(80, self.collect_scan)
 
-    def start_batch(self, *, failed_only=False, organize=False, only_custom=False):
+    def start_batch(self, *, failed_only=False, organize=False, only_custom=False, page_ids=None,
+                    on_complete=None):
         if self.busy or self.document_job is not None:
             return
         indices = pending_indices(self.draft, failed_only=failed_only)
-        if only_custom:
+        if page_ids is not None:
+            by_id = {page.id: i for i, page in enumerate(self.draft.pages)}
+            indices = [by_id[key] for key in page_ids]
+        elif only_custom:
             pending = set(indices)
             by_id = {page.id: i for i, page in enumerate(self.draft.pages)}
             indices = [by_id[page.id] for page in self.draft.export_pages() if by_id[page.id] in pending]
         if not indices:
-            if organize:
+            if on_complete:
+                on_complete()
+            elif organize:
                 self.preview_batch_handout()
             return
-        batch = self.batch = BatchProgress(organize, len(indices))
+        batch = self.batch = BatchProgress(organize, len(indices), on_complete=on_complete)
         mixed, handwriting = self.mode.get() == "混排识别", self.mode.get() == "手写增强"
         self.busy = True
         self.status.set(f"正在准备 {batch.total} 页批量识别和恢复记录…")
@@ -1624,7 +1727,9 @@ class Application:
                 self.status.set(f"{summary} · 完成 {batch.done}/{batch.total} 页 · 失败 {len(batch.errors)}")
                 if batch.errors:
                     messagebox.showwarning("批量识别", "\n".join(batch.errors[:12]), parent=self.root)
-                if batch.organize and not batch.cancel.is_set() and any(p.scan for p in self.draft.document_pages()):
+                if batch.on_complete and not batch.cancel.is_set():
+                    batch.on_complete()
+                elif batch.organize and not batch.cancel.is_set() and any(p.scan for p in self.draft.document_pages()):
                     self.preview_batch_handout()
                 return
 
