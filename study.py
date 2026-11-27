@@ -13,6 +13,7 @@ from PIL import Image
 from ocr_core import Rect, Scan, TextKind, TextLine
 from ocr_quality import ANGLES, rotated_bounds, rotated_image
 from page_preprocess import Preprocessing
+from question_regions import Question, question_data, read_questions
 
 
 MAX_PAGES = 200
@@ -163,6 +164,7 @@ class StudyDraft:
     selections: list[Selection] = field(default_factory=list)
     active_index: int = 0
     export_order: tuple[str, ...] = ()
+    questions: tuple[Question, ...] = ()
 
     def protects_source(self, path):
         key = source_path_key(path)
@@ -467,6 +469,8 @@ def write_draft(draft, path):
     manifest = {"version": 1, "active": draft.active_index, "pages": [], "selections": []}
     if draft.export_order:
         manifest["export_order"] = list(draft.export_order)
+    if draft.questions:
+        manifest["questions"] = [question_data(question) for question in draft.questions]
     images = {}
     with ZipFile(path, "w", compression=ZIP_DEFLATED, compresslevel=4) as archive:
         for index, page in enumerate(draft.pages):
@@ -703,6 +707,7 @@ def read_draft(path):
             if (not isinstance(order, list) or any(not isinstance(key, str) or key not in by_id for key in order)
                     or len(set(order)) != len(order)):
                 raise ValueError("工作稿的自选导出顺序无效")
-            return StudyDraft(pages, selections, active, tuple(order))
+            questions = read_questions(manifest.get("questions", []), by_id)
+            return StudyDraft(pages, selections, active, tuple(order), questions)
     except (BadZipFile, KeyError, TypeError, IndexError, AttributeError) as error:
         raise ValueError("无法读取工作稿或工作稿结构已损坏") from error
