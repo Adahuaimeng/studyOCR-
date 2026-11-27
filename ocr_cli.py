@@ -17,6 +17,7 @@ from handout import HandoutOptions, sections_for
 from export_audit import document_assets
 from exports import image_regions, local_blocks, page_layout, sheet_caption_links
 from file_publish import publish_files
+from formula_export import confirmed_formulas, latex_source
 from illustrations import illustration_role, pixel_area
 from ocr_core import LocalOcr, Rect, TextKind, open_image
 from ocr_quality import ROTATIONS, quality_result, recognize_page
@@ -475,6 +476,20 @@ def figures(args):
     return data
 
 
+def formulas(args):
+    targets = output_destinations({"latex": (args.latex, ".tex"), "json": (args.json, ".json")}, (args.project,))
+    draft = read_project(args.project)
+    entries = confirmed_formulas(draft.document_sheets(args.scope), EXTRACTIONS[args.text_kind])
+    content = latex_source(entries)
+    result = {"schema_version": SCHEMA_VERSION, "command": "formulas", "formula_count": len(entries),
+              "files": {key: str(path) for key, path in targets.items()}}
+    records = [(targets["latex"], lambda path: path.write_text(content, encoding="utf-8"))]
+    if "json" in targets:
+        records.append((targets["json"], lambda path: path.write_text(json_text(result), encoding="utf-8")))
+    publish_files(records)
+    return result
+
+
 def build_parser():
     parser = ArgumentParser(description="本地 OCR 与文档交接工具")
     commands = parser.add_subparsers(dest="action", required=True)
@@ -526,6 +541,13 @@ def build_parser():
     assets = commands.add_parser("figures", help="将保留的图表或公式截图导出为 PNG")
     assets.add_argument("project", type=Path)
     assets.add_argument("--output-dir", type=Path, required=True)
+    equations = commands.add_parser("formulas", help="将已确认的公式导出为 UTF-8 LaTeX 片段")
+    equations.add_argument("project", type=Path)
+    equations.add_argument("--latex", type=Path, required=True)
+    equations.add_argument("--json", type=Path)
+    equations.add_argument("--scope", choices=("current", "pages", "collection", "custom"), default="pages")
+    equations.add_argument("--text-kind", choices=EXTRACTIONS, default="all")
+    equations.set_defaults(run=formulas)
     for tool, run in ((scan, recognize), (retry_page, retry), (read, inspect), (change, edit),
                       (docs, export), (assets, figures), (confirm, confirm_objects)):
         tool.add_argument("--no-figures", action="store_true", help="跳过图表的自动检测")

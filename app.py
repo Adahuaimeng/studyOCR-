@@ -19,6 +19,8 @@ from batch_jobs import BatchJournal, folder_images, pending_indices, run_batch
 from document_preview import DocumentExport, prepare_document
 from export_page_ui import ExportPagesDialog
 from exports import covers, export_path, image_regions, local_blocks, page_layout, sheet_caption_links
+from file_publish import publish_files
+from formula_export import confirmed_formulas, latex_source
 from handout import HandoutOptions, join_lines
 from notebook_ui import NotebookPanel
 from page_structure import ROLE_NAMES, enclosing_bounds, text_blocks
@@ -712,6 +714,7 @@ class Application:
             self.add_menu_button(batch_menu, button)
         file_menu.add_command(label="打开 Word / PDF 编辑", command=self.open_document)
         file_menu.add_command(label="导出学生版与教师版…", command=self.open_worksheet)
+        file_menu.add_command(label="导出已确认公式为 LaTeX…", command=self.export_formulas)
         file_menu.add_separator()
         file_menu.add_command(label="退出", command=self.close)
         for button in (self.edit_button, self.label_button, self.assume_printed, self.split_button,
@@ -2516,6 +2519,26 @@ class Application:
             filetypes=[("PDF 文档" if suffix == ".pdf" else "Word 文档", "*" + suffix)],
             parent=self.root,
         )
+
+    def export_formulas(self):
+        if self.busy:
+            return
+        scope = {COLLECTION: "collection", ALL_PAGES: "pages", CUSTOM_PAGES: "custom"}.get(self.target.get(), "current")
+        try:
+            sheets = self.draft.document_sheets(scope)
+            content = latex_source(confirmed_formulas(sheets, Extraction(self.extraction.get())))
+        except ValueError as error:
+            messagebox.showinfo("导出公式", str(error), parent=self.root)
+            return
+        path = filedialog.asksaveasfilename(title="导出已确认公式", initialfile="已确认公式.tex",
+                                           defaultextension=".tex", filetypes=[("LaTeX 片段", "*.tex")],
+                                           confirmoverwrite=False, parent=self.root)
+        if path:
+            if Path(path).suffix.lower() != ".tex":
+                messagebox.showinfo("导出公式", "请选择 .tex 文件名。", parent=self.root)
+                return
+            self.save_file(path, lambda target: publish_files(
+                [(target, lambda temporary: temporary.write_text(content, encoding="utf-8"))]))
 
     @staticmethod
     def filter_status(report):
