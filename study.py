@@ -56,6 +56,7 @@ class StudyPage:
     figure_captions: tuple[tuple[Rect, Rect], ...] = ()
     duplicate: bool = False
     handout_title: str = ""
+    inactive_reviews: tuple[TextLine, ...] = ()
 
     @property
     def bounds(self) -> Rect:
@@ -64,16 +65,20 @@ class StudyPage:
     def export_sheet(self) -> "ExportSheet | None":
         if self.scan is None:
             return None
-        return ExportSheet(self.scan, self.regions, self.blocks, self.figure_exclusions, self.figure_captions,
-                           self.id, self.name, self.bounds, self.handout_title)
+        return self._sheet(self.scan)
+
+    def _sheet(self, scan):
+        return ExportSheet(scan, self.regions, self.blocks, self.figure_exclusions, self.figure_captions,
+                           self.id, self.name, self.bounds, self.handout_title, self.rotation, self.name,
+                           self.inactive_reviews)
 
     def photo_sheet(self):
         scan = self.scan
         if scan is None:
-            return ExportSheet(Scan(self.image, self.bounds, (), 0), source_id=self.id, source_name=self.name)
-        lines = tuple(replace(line, bounds=line.bounds.translated(scan.area.left, scan.area.top))
-                      for line in scan.lines)
-        return replace(self.export_sheet(), scan=Scan(self.image, self.bounds, lines, scan.seconds))
+            return self._sheet(Scan(self.image, self.bounds, (), 0))
+        return self._sheet(replace(scan, image=self.image, area=self.bounds,
+                                  lines=translate_lines(scan.lines, scan.area.left, scan.area.top),
+                                  suppressed_lines=translate_lines(scan.suppressed_lines, scan.area.left, scan.area.top)))
 
 
 @dataclass(frozen=True)
@@ -87,6 +92,9 @@ class ExportSheet:
     source_name: str = ""
     source_extent: Rect | None = None
     handout_title: str = ""
+    source_rotation: int = 0
+    source_page_name: str = ""
+    inactive_reviews: tuple[TextLine, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -103,7 +111,8 @@ class Selection:
     def sheet(self, page: StudyPage):
         image = self.area.crop(page.image)
         return ExportSheet(Scan(image, self.area, self.lines, 0), self.regions, self.blocks,
-                           self.figure_exclusions, self.figure_captions, page.id, self.name, page.bounds)
+                           self.figure_exclusions, self.figure_captions, page.id, self.name, page.bounds,
+                           source_rotation=page.rotation, source_page_name=page.name)
 
 
 @dataclass
@@ -125,6 +134,102 @@ class StudyDraft:
     def export_pages(self):
         pages = {page.id: page for page in self.pages}
         return tuple(pages[page_id] for page_id in self.export_order if page_id in pages)
+
+    def document_sheets(self, scope, *, full_photo=False):
+        if scope == "collection":
+            return self.selection_sheets()
+        if scope == "custom":
+            pages = self.export_pages()
+            if not full_photo and any(page.scan is None for page in pages):
+                raise ValueError("自选导出范围含尚未识别的页面。")
+        elif scope == "pages":
+            pages = (page for page in self.pages if page.scan is not None)
+        elif scope == "current":
+            pages = (self.pages[self.active_index],) if self.pages and self.pages[self.active_index].scan else ()
+        else:
+            raise ValueError("未知的文档范围。")
+        return tuple(page.photo_sheet() if full_photo else page.export_sheet() for page in pages)
+
+
+def translate_lines(lines, x, y):
+    return tuple(replace(line, bounds=line.bounds.translated(x, y)) for line in lines)
+
+
+def set_reviewed_lines(page, lines):
+    """Keep the OCR text that preceded the first explicit edit."""
+    scan = page.scan
+    before = set(scan.lines)
+
+    def confirmed(line):
+        if line in before or line.original_text is not None:
+            return line
+        sources = [item for item in scan.lines if item.bounds.intersection(line.bounds)]
+        exact = next((item for item in sources if item.bounds == line.bounds), None)
+        if exact is not None:
+            sources = [exact]
+        return replace(line, original_text=" ".join(item.text if item.original_text is None
+                                                    else item.original_text for item in sources))
+
+    page.scan = replace(scan, lines=tuple(confirmed(line) for line in lines))
+
+
+def reviewed_line(line):
+    # Earlier work drafts recorded manual roles and order but had no original-text field.
+    if line.original_text is not None:
+        return line
+    if line.role is not None or line.review_order is not None:
+        return replace(line, original_text=line.text)
+    return None
+
+
+def coverage_area(boxes):
+    """Count the union of possibly overlapping review rectangles."""
+    edges = sorted({y for box in boxes for y in (box.top, box.bottom)})
+    total = 0
+    for top, bottom in zip(edges, edges[1:]):
+        intervals = sorted((box.left, box.right) for box in boxes if box.top <= top < box.bottom)
+        end = 0
+        for left, right in intervals:
+            total += max(0, right - max(left, end)) * (bottom - top)
+            end = max(right, end)
+    return total
+
+
+def apply_scan(page, scan):
+    """Replace OCR within the new scope, retaining explicit reviews for reuse."""
+    reviews = page.inactive_reviews
+    if page.scan is not None:
+        area = page.scan.area
+        reviews += translate_lines((item for line in page.scan.lines if (item := reviewed_line(line)) is not None),
+                                   area.left, area.top)
+    if not reviews:
+        page.scan = scan
+        return
+    kept, inactive = [], []
+    for line in reviews:
+        if line.bounds.intersection(scan.area) == line.bounds:
+            kept.append(replace(line, bounds=line.bounds.relative_to(scan.area)))
+        else:
+            inactive.append(line)
+    raw, suppressed = [], []
+    for line in scan.lines:
+        covered = coverage_area(tuple(box for item in kept if (box := item.bounds.intersection(line.bounds))))
+        target = suppressed if covered >= line.bounds.width * line.bounds.height * .65 else raw
+        target.append(line)
+    page.inactive_reviews = tuple(inactive)
+    page.scan = replace(scan, lines=tuple(raw + kept), suppressed_lines=tuple(suppressed))
+
+
+def expand_review_scope(page, bounds):
+    scan = page.scan
+    if scan is None:
+        page.scan = Scan(page.image, page.bounds, (), 0)
+    elif bounds.intersection(scan.area) != bounds:
+        x, y = scan.area.left, scan.area.top
+        page.scan = replace(scan, image=page.image, area=page.bounds,
+                            lines=translate_lines(scan.lines, x, y) + page.inactive_reviews,
+                            suppressed_lines=translate_lines(scan.suppressed_lines, x, y))
+        page.inactive_reviews = ()
 
 
 def rotate_page(draft, page, angle, image=None):
@@ -155,11 +260,13 @@ def rotate_page(draft, page, angle, image=None):
     page.figure_exclusions = tuple(transform(bounds) for bounds in page.figure_exclusions)
     page.figure_captions = tuple((transform(crop), transform(line)) for crop, line in page.figure_captions)
     page.blocks = transform_blocks(page.blocks)
+    page.inactive_reviews = tuple(replace(line, bounds=transform(line.bounds)) for line in page.inactive_reviews)
     if page.scan:
         scan = page.scan
         area = transform(scan.area)
-        page.scan = Scan(image if area == page.bounds else area.crop(image), area,
-                         transform_lines(scan.lines, scan.area, area), scan.seconds)
+        page.scan = replace(scan, image=image if area == page.bounds else area.crop(image), area=area,
+                            lines=transform_lines(scan.lines, scan.area, area),
+                            suppressed_lines=transform_lines(scan.suppressed_lines, scan.area, area))
     for index, selection in enumerate(draft.selections):
         if selection.page_id == page.id:
             area = transform(selection.area)
@@ -209,14 +316,21 @@ def image_key(image):
 
 def scan_data(scan):
     value = {"area": _rect(scan.area), "lines": [_line(line) for line in scan.lines], "seconds": scan.seconds}
-    if changes := line_review_data(scan.lines):
-        value["review"] = changes
+    value.update(line_metadata(scan.lines))
+    if scan.suppressed_lines:
+        value["suppressed_lines"] = [_line(line) for line in scan.suppressed_lines]
     return value
 
 
-def line_review_data(lines):
-    return [[index, line.role, line.review_order] for index, line in enumerate(lines)
-            if line.role is not None or line.review_order is not None]
+def line_metadata(lines):
+    data = {}
+    if roles := [[index, line.role, line.review_order] for index, line in enumerate(lines)
+                 if line.role is not None or line.review_order is not None]:
+        data["review"] = roles
+    if confirmations := [[index, line.original_text] for index, line in enumerate(lines)
+                         if line.original_text is not None]:
+        data["confirmed_lines"] = confirmations
+    return data
 
 
 def write_draft(draft, path):
@@ -243,6 +357,9 @@ def write_draft(draft, path):
                 item["figure_captions"] = [[_rect(crop), _rect(line)] for crop, line in page.figure_captions]
             if page.scan is not None:
                 item["scan"] = scan_data(page.scan)
+            if page.inactive_reviews:
+                item["inactive_reviews"] = {"lines": [_line(line) for line in page.inactive_reviews],
+                                            **line_metadata(page.inactive_reviews)}
             key = image_key(page.image)
             previous = images.get(key)
             if previous is not None:
@@ -260,7 +377,7 @@ def write_draft(draft, path):
                 "blocks": [_block(x) for x in selection.blocks],
                 "figure_exclusions": [_rect(x) for x in selection.figure_exclusions],
                 "figure_captions": [[_rect(crop), _rect(line)] for crop, line in selection.figure_captions],
-                "review": line_review_data(selection.lines),
+                **line_metadata(selection.lines),
             })
         archive.writestr("draft.json", json.dumps(manifest, ensure_ascii=False, allow_nan=False))
 
@@ -274,26 +391,30 @@ def _validate_rect(values, extent):
     return bounds
 
 
-def _load_lines(values, area, review=()):
+def _load_lines(values, area, metadata):
     extent = Rect(0, 0, area.width, area.height)
     lines = [TextLine(_validate_rect(bounds, extent), str(value), float(score), TextKind(kind))
              for bounds, value, score, kind in values]
     from page_structure import ROLE_NAMES
-    for index, role, order in review:
+    for index, role, order in metadata.get("review", ()):
         if (type(index) is not int or not 0 <= index < len(lines)
                 or role is not None and role not in ROLE_NAMES
                 or order is not None and (type(order) is not int or order < 0)):
             raise ValueError("工作稿中的文字角色或阅读顺序无效")
         lines[index] = replace(lines[index], role=role, review_order=order)
+    for index, original in metadata.get("confirmed_lines", ()):
+        if type(index) is not int or not 0 <= index < len(lines) or not isinstance(original, str):
+            raise ValueError("工作稿中的人工确认记录无效")
+        lines[index] = replace(lines[index], original_text=original)
     return tuple(lines)
 
 
 def restore_scan(image, saved):
     extent = Rect(0, 0, *image.size)
     area = _validate_rect(saved["area"], extent)
-    return Scan(image if area == extent else area.crop(image), area, _load_lines(saved["lines"], area,
-                                                                                saved.get("review", ())),
-                float(saved["seconds"]))
+    return Scan(image if area == extent else area.crop(image), area,
+                _load_lines(saved["lines"], area, saved), float(saved["seconds"]),
+                _load_lines(saved.get("suppressed_lines", ()), area, {}))
 
 
 def _load_blocks(values, extent):
@@ -364,6 +485,11 @@ def read_draft(path):
                 page.blocks = _load_blocks(item["blocks"], extent)
                 if "scan" in item:
                     page.scan = restore_scan(image, item["scan"])
+                if "inactive_reviews" in item:
+                    reviews = item["inactive_reviews"]
+                    page.inactive_reviews = _load_lines(reviews["lines"], extent, reviews)
+                    if any(line.original_text is None for line in page.inactive_reviews):
+                        raise ValueError("工作稿中的选区外确认记录无效")
                 pages.append(page)
                 by_id[page.id] = page
             selections = []
@@ -371,7 +497,7 @@ def read_draft(path):
                 page = by_id[item["page"]]
                 area = _validate_rect(item["area"], page.bounds)
                 selections.append(Selection(
-                    str(item["name"]), page.id, area, _load_lines(item["lines"], area, item.get("review", ())),
+                    str(item["name"]), page.id, area, _load_lines(item["lines"], area, item),
                     tuple(_validate_rect(x, page.bounds) for x in item["regions"]),
                     _load_blocks(item["blocks"], page.bounds),
                     tuple(_validate_rect(x, page.bounds) for x in item.get("figure_exclusions", ())),

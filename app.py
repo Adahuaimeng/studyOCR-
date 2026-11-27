@@ -20,14 +20,15 @@ from export_page_ui import ExportPagesDialog
 from exports import covers, export_path, image_regions, local_blocks, page_layout, sheet_caption_links
 from handout import HandoutOptions, join_lines
 from page_structure import ROLE_NAMES, enclosing_bounds, text_blocks
-from ocr_core import LocalOcr, Rect, Scan, TextKind, TextLine, open_image
+from ocr_core import LocalOcr, Rect, TextKind, TextLine, open_image
 from ocr_quality import ScanAttempt, quality_result, recognize_page, rotated_bounds
 from reconstruction import reconstruction_queue, selection_proposal, validate_confirmation
 from structured import structured_text
 from table_review_ui import TableReviewDialog
 from study import (
     BlockFormat, Extraction, StructuredBlock, StudyDraft, StudyPage,
-    collect_selection, image_key, read_draft, rotate_page, write_draft,
+    apply_scan, collect_selection, expand_review_scope, image_key, read_draft, rotate_page,
+    set_reviewed_lines, write_draft,
 )
 from workspace_ui import (Command, ShortcutBar, ShortcutDialog, load_preferences, load_shortcuts,
                           save_settings, save_shortcuts, settings_path)
@@ -1479,7 +1480,8 @@ class Application:
                     if result.rotation or page.scan is not None:
                         self.review_history.pop(page.id, None)
                     rotate_page(self.draft, page, result.rotation, result.image)
-                    page.scan, page.quality = result.scan, result.quality
+                    apply_scan(page, result.scan)
+                    page.quality = result.quality
                 else:
                     page.quality = quality_result("error")
                     batch.errors.append(f"{page.name} · {error}")
@@ -1553,7 +1555,8 @@ class Application:
             if selected and result.rotation:
                 selected = rotated_bounds(selected, page.image.size, result.rotation)
             rotate_page(self.draft, page, result.rotation, result.image)
-            page.scan, page.quality = result.scan, result.quality
+            apply_scan(page, result.scan)
+            page.quality = result.quality
             self.mark_dirty()
             if result.rotation:
                 self.display_page(self.draft.active_index)
@@ -1616,10 +1619,15 @@ class Application:
                 scope += " · 双栏"
             mode = Extraction(self.extraction.get())
             included = sum(total for kind, total in count.items() if mode.includes(kind))
+            confirmed = sum(line.original_text is not None for line in self.scan.lines)
+            outside = len(self.page.inactive_reviews)
+            confirmations = f" · 已校对 {confirmed} 条" if confirmed else ""
+            if outside:
+                confirmations += f" · 选区外保留 {outside} 条"
             self.scope.set(f"{scope} · 印 {count[TextKind.PRINTED]} · 手 {count[TextKind.HANDWRITTEN]}"
                            f" · 待确认 {count[TextKind.REVIEW]}"
                            f" · 分类纳入 {included} / 排除 {sum(count.values()) - included}"
-                           f" · 结构复核 {len(self.proposals)}")
+                           f" · 结构复核 {len(self.proposals)}" + confirmations)
             if filter_value == REVIEW_LAYOUT and self.last_layout_report:
                 for index, issue in enumerate(self.last_layout_report.issues):
                     if issue["source_id"] == self.page.id:
@@ -1719,13 +1727,13 @@ class Application:
 
     def remember_review(self):
         history = self.review_history.setdefault(self.page.id, [])
-        history.append((self.page.scan, self.page.blocks, self.page.figure_captions))
+        history.append((self.page.scan, self.page.blocks, self.page.figure_captions, self.page.inactive_reviews))
         del history[:-20]
 
     def undo_review(self):
         history = self.review_history.get(self.page.id) if self.page else None
         if history:
-            self.page.scan, self.page.blocks, self.page.figure_captions = history.pop()
+            self.page.scan, self.page.blocks, self.page.figure_captions, self.page.inactive_reviews = history.pop()
             self.results.selection_remove(self.results.selection())
             self.mark_dirty()
             self.show_result()
@@ -1734,7 +1742,7 @@ class Application:
     def use_lines(self, lines, *, remember=True):
         if remember:
             self.remember_review()
-        self.page.scan = replace(self.scan, lines=tuple(lines))
+        set_reviewed_lines(self.page, lines)
         self.mark_dirty()
         self.show_result()
 
@@ -1817,9 +1825,10 @@ class Application:
             self.show_layout_report()
             return
         line = self.scan.lines[index]
+        hint = f"初次校对前的识别文字：{line.original_text[:160]}" if line.original_text else ""
         form = ReviewDialog(self.root, "校对文字块", [
             ("text", "文字", line.text, ()), ("kind", "类别", line.kind.label, tuple(KINDS)),
-        ]).result
+        ], hint=hint).result
         if form and form["text"].strip():
             lines = list(self.scan.lines)
             lines[index] = replace(line, text=form["text"].strip(), kind=KINDS[form["kind"]])
@@ -1879,13 +1888,7 @@ class Application:
         self.use_lines(lines)
 
     def include_area(self, bounds):
-        if self.scan is None:
-            self.page.scan = Scan(self.image, self.page.bounds, (), 0)
-        elif bounds.intersection(self.scan.area) != bounds:
-            area = self.scan.area
-            lines = tuple(replace(line, bounds=line.bounds.translated(area.left, area.top))
-                          for line in self.scan.lines)
-            self.page.scan = Scan(self.image, self.page.bounds, lines, self.scan.seconds)
+        expand_review_scope(self.page, bounds)
 
     def add_manual(self):
         if self.selection is None:
@@ -2192,21 +2195,10 @@ class Application:
         all_pages = self.target.get() == ALL_PAGES
         custom = self.target.get() == CUSTOM_PAGES
         original = self.pdf_style.get() == ORIGINAL_PDF
-        if collection:
-            sheets = self.draft.selection_sheets()
-        elif all_pages:
-            sheets = tuple(page.export_sheet() for page in self.draft.pages if page.scan is not None)
-        elif custom:
-            pages = self.draft.export_pages()
-            if suffix == ".pdf" and original:
-                sheets = tuple(page.photo_sheet() for page in pages)
-            else:
-                if any(page.scan is None for page in pages):
-                    return None
-                sheets = tuple(page.export_sheet() for page in pages)
-        elif self.scan:
-            sheets = (self.page.export_sheet(),)
-        else:
+        scope = {COLLECTION: "collection", ALL_PAGES: "pages", CUSTOM_PAGES: "custom"}.get(self.target.get(), "current")
+        try:
+            sheets = self.draft.document_sheets(scope, full_photo=custom and suffix == ".pdf" and original)
+        except ValueError:
             return None
         if not sheets:
             return None

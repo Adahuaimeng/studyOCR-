@@ -76,6 +76,7 @@ class TextLine:
     kind: TextKind = TextKind.REVIEW
     role: str | None = None
     review_order: int | None = None
+    original_text: str | None = None
 
 
 @dataclass(frozen=True)
@@ -84,6 +85,7 @@ class Scan:
     area: Rect
     lines: tuple[TextLine, ...]
     seconds: float
+    suppressed_lines: tuple[TextLine, ...] = ()
 
     @cached_property
     def illustrations(self) -> tuple[Rect, ...]:

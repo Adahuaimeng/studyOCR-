@@ -224,6 +224,7 @@ class Scope:
     image: Image.Image
     area: Rect | None
     indices: tuple[int, ...]
+    inactive_reviews: tuple[TextLine, ...]
 
     @property
     def texts(self):
@@ -272,7 +273,7 @@ class Assistant:
                             if line.kind != TextKind.OMIT and line.bounds.intersection(local_area) == line.bounds)
         elif scan:
             indices = tuple(int(key.split(":")[1]) for key in app.results.selection() if key.startswith("line:"))
-        return Scope(app.page, scan, app.page.blocks, app.image, area, indices)
+        return Scope(app.page, scan, app.page.blocks, app.image, area, indices, app.page.inactive_reviews)
 
     def request(self):
         if not self.can_request() or self.app.busy:
@@ -391,6 +392,7 @@ class Assistant:
         scope = self.receipt[0]
         self.receipt = None
         scope.page.scan, scope.page.blocks = scope.scan, scope.blocks
+        scope.page.inactive_reviews = scope.inactive_reviews
         self.app.mark_dirty()
         self.app.show_result()
         self.app.status.set("已撤销上次 AI 修改")

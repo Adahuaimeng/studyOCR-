@@ -7,7 +7,7 @@ from tempfile import mkdtemp
 
 from exports import export_path
 from ocr_quality import quality_result, recognize_page
-from study import read_draft, restore_scan, rotate_page, scan_data, write_draft
+from study import apply_scan, read_draft, restore_scan, rotate_page, scan_data, write_draft
 
 
 IMAGE_EXTENSIONS = frozenset({".jpg", ".jpeg", ".png", ".bmp", ".tif", ".tiff", ".webp", ".heic", ".heif"})
@@ -65,7 +65,7 @@ class BatchJournal:
             page = draft.pages[index]
             if "scan" in data:
                 rotate_page(draft, page, data["rotation"])
-                page.scan = restore_scan(page.image, data["scan"])
+                apply_scan(page, restore_scan(page.image, data["scan"]))
             page.quality = data["quality"]
         return draft
 
