@@ -236,6 +236,13 @@ def photo_reader(image, page_width, page_height, dpi):
     return ImageReader(stream)
 
 
+def photo_content(sheet, mode, lines):
+    blocks = local_blocks(sheet, mode)
+    visible = [line for line in lines if mode.includes(line.kind)
+               and not any(covers(block.bounds, line.bounds, 0.85) for block in blocks)]
+    return visible, blocks
+
+
 def save_pdf_sheets(sheets, path, mode=Extraction.ALL, *, original=True, auto_figures=True, photo_dpi=None):
     if not sheets:
         raise ValueError("没有可导出的页面")
@@ -253,10 +260,7 @@ def save_pdf_sheets(sheets, path, mode=Extraction.ALL, *, original=True, auto_fi
             if original:
                 pdf.drawImage(photo_reader(scan.image, width * scale, height * scale, photo_dpi),
                               0, 0, width * scale, height * scale)
-                blocks = local_blocks(sheet, mode)
-                lines = [line for line in lines if mode.includes(line.kind) and not any(
-                    covers(block.bounds, line.bounds, 0.85) for block in blocks
-                )]
+                lines, blocks = photo_content(sheet, mode, lines)
             else:
                 lines, objects = document_items(sheet, lines, mode, auto_figures=auto_figures)
                 typography = section_typography(layout, lines, scale)

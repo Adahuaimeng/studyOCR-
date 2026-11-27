@@ -7,6 +7,7 @@ from shutil import copyfile, which
 import subprocess
 from tempfile import TemporaryDirectory
 
+from document_source import source_document
 from export_audit import document_assets
 from exports import document_items, export_path, save_docx_sheets, save_pdf_sheets
 from handout import HandoutOptions, sections_for
@@ -77,10 +78,12 @@ class DocumentExport:
         report.issues[-1].update(included_lines=kept, excluded_lines=excluded, excluded_sources=list(dropped))
         return report
 
-    def write(self, path, *, inspect_pages=True):
+    def write(self, path, *, inspect_pages=True, capture_sources=None):
         if self.suffix == ".pdf" and self.original:
             save_pdf_sheets(self.sheets, path, self.mode, original=True, auto_figures=self.auto_figures,
                             photo_dpi=self.photo_dpi)
+            if capture_sources:
+                capture_sources(source_document(self.sheets, audit=document_assets(self), photo_mode=self.mode))
             return None
         report = self.category_report()
         if self.handout:
@@ -105,6 +108,8 @@ class DocumentExport:
                 check_captions(report, captions)
             if inspect_pages:
                 report.inspect_pages()
+            if capture_sources:
+                capture_sources(source_document(self.sheets, sections=sections, audit=report.asset_audit))
             return report
         if self.suffix == ".docx":
             save_docx_sheets(self.sheets, path, self.mode, auto_figures=self.auto_figures)
@@ -112,6 +117,8 @@ class DocumentExport:
             self.convert_to_pdf(path)
         else:
             save_pdf_sheets(self.sheets, path, self.mode, original=False, auto_figures=self.auto_figures)
+        if capture_sources:
+            capture_sources(source_document(self.sheets, audit=document_assets(self)))
         return report
 
     def convert_to_pdf(self, path, sections=None):

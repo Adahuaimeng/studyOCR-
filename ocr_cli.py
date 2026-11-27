@@ -14,16 +14,17 @@ from PIL import Image
 from batch_jobs import pending_indices
 
 from document_preview import DocumentExport
+from document_source import SourcePage, coordinates as rectangle, source_document
 from handout import HandoutOptions, sections_for
 from export_audit import document_assets
 from exports import image_regions, local_blocks, page_layout, sheet_caption_links
 from illustrations import illustration_role, pixel_area
 from ocr_core import LocalOcr, Rect, TextKind, open_image
-from ocr_quality import ROTATIONS, quality_result, recognize_page, rotated_bounds
+from ocr_quality import ROTATIONS, quality_result, recognize_page
 from page_structure import text_blocks
 from reconstruction import reconstruction_queue, validate_confirmation
 from study import (BlockFormat, Extraction, MAX_PAGES, MAX_PIXELS, StructuredBlock, StudyDraft,
-                   StudyPage, read_draft, rotate_page, write_draft)
+                   StudyPage, apply_scan, read_draft, rotate_page, set_reviewed_lines, write_draft)
 
 
 SCHEMA_VERSION = 1
@@ -34,10 +35,6 @@ MAX_EDIT_TEXT = 8000
 
 def json_text(value):
     return json.dumps(value, ensure_ascii=False, allow_nan=False, indent=2) + "\n"
-
-
-def rectangle(bounds):
-    return [bounds.left, bounds.top, bounds.right, bounds.bottom]
 
 
 def line_id(page, index, line):
@@ -61,10 +58,11 @@ def category_counts(lines, mode=Extraction.ALL):
 
 def page_result(page, *, auto_figures):
     scan = page.scan
+    source_page = SourcePage(page.id, page.name, page.bounds, page.rotation)
     input_size = page.image.size[::-1] if page.rotation in (90, 270) else page.image.size
 
     def input_coordinates(bounds):
-        return rectangle(rotated_bounds(bounds, page.image.size, (-page.rotation) % 360))
+        return source_page.position(bounds)["input_bounds"]
 
     data = {
         "page_id": page.id,
@@ -240,10 +238,11 @@ def apply_recognition(engine, draft, page, args, area=None):
     result = recognize_page(engine, page.image, area, rotation=args.rotation,
                             mixed=args.mode == "mixed", handwriting=args.mode == "handwriting")
     rotate_page(draft, page, result.rotation, result.image)
-    page.scan, page.quality = result.scan, result.quality
-    if args.assume_printed and page.scan is not None:
-        page.scan = replace(page.scan, lines=tuple(replace(line, kind=TextKind.PRINTED)
-                                                  for line in page.scan.lines))
+    scan = result.scan
+    if args.assume_printed:
+        scan = replace(scan, lines=tuple(replace(line, kind=TextKind.PRINTED) for line in scan.lines))
+    apply_scan(page, scan)
+    page.quality = result.quality
 
 
 def read_project(path):
@@ -260,6 +259,13 @@ def inspect(args):
         pages = {page.id: page for page in draft.pages if page.scan is not None}
         sections = sections_for([page.export_sheet() for page in pages.values()], Extraction.ALL, not args.no_figures)
         data["document_flow"] = [flow_section(section, pages[section.sheet.source_id]) for section in sections]
+    if args.source_map:
+        sheets = tuple(page.export_sheet() or page.photo_sheet() for page in draft.pages)
+        suggestions = {page["page_id"]: page["structure_review"] for page in data["pages"]}
+        sources = source_document(sheets, suggestions=suggestions)
+        sources["selection_pages"] = source_document(draft.selection_sheets())["pages"]
+        sources["export_order"] = list(draft.export_order)
+        data["source_map"] = sources
     return publish_result(data, targets)
 
 
@@ -361,7 +367,7 @@ def change_lines(draft, edits_path):
         raise ValueError("有 line_id 不在当前工作稿中或已过期，请重新获取识别结果后校对。")
     for page, lines in updates:
         if lines != page.scan.lines:
-            page.scan = replace(page.scan, lines=lines)
+            set_reviewed_lines(page, lines)
     return count
 
 
@@ -419,10 +425,6 @@ def export(args):
     if not targets:
         raise ValueError("至少提供 --docx 或 --pdf 中的一项。")
     draft = read_project(args.project)
-    if args.scope == "collection":
-        sheets = draft.selection_sheets()
-    else:
-        sheets = tuple(page.export_sheet() for page in draft.pages if page.scan is not None)
     if args.layout != "handout" and (args.cover or args.contents or args.title):
         raise ValueError("--cover、--contents 和 --title 需要 --layout handout。")
     if args.pdf_style == "photo" and args.pdf_engine == "word":
@@ -432,16 +434,26 @@ def export(args):
         raise ValueError("--pdf-dpi 需要照片 PDF，且范围为 72–600。")
     title = args.title or "学习讲义"
     options = HandoutOptions(title, args.cover, args.contents) if args.layout == "handout" else None
-    written, counts, checks, audits = [], {}, {}, {}
+    written, counts, checks, audits, source_maps = [], {}, {}, {}, {}
     extraction = EXTRACTIONS[args.text_kind]
     for key, target in targets.items():
+        custom_photo = args.scope == "custom" and key == "pdf" and args.pdf_style == "photo"
+        sheets = draft.document_sheets(args.scope, full_photo=custom_photo)
         spec = DocumentExport(target.name.lower(), sheets, extraction,
                               args.pdf_style == "photo", not args.no_figures,
                               options, args.pdf_engine, args.pdf_dpi).with_content()
         if not spec.sheets:
             raise ValueError(f"当前范围没有可导出的 {key.upper()} 内容。")
+        if args.scope == "custom" and len(spec.sheets) != len(sheets):
+            included = {sheet.source_id for sheet in spec.sheets}
+            omitted = "、".join(sheet.source_name for sheet in sheets if sheet.source_id not in included)
+            raise ValueError(f"自选页面中没有符合当前提取类别的内容：{omitted}")
+
         def write(path, key=key, spec=spec):
-            report = spec.write(path)
+            def capture(source):
+                source_maps[key] = source
+
+            report = spec.write(path, capture_sources=capture if args.source_map else None)
             if report is not None:
                 checks[key] = report.data()
             if args.asset_audit:
@@ -460,6 +472,8 @@ def export(args):
     }
     if args.asset_audit:
         data["asset_audit"] = audits
+    if args.source_map:
+        data["source_maps"] = source_maps
     return data
 
 
@@ -504,6 +518,7 @@ def build_parser():
     read = commands.add_parser("inspect", help="从已有工作稿提取 JSON")
     read.add_argument("project", type=Path)
     read.add_argument("--document-flow", action="store_true", help="附加 A4 讲义文档流和行内公式")
+    read.add_argument("--source-map", action="store_true", help="附加工作稿页、确认记录和原图坐标")
     change = commands.add_parser("edit", help="按 line_id 校对文字或类别，另存工作稿")
     change.add_argument("project", type=Path)
     change.add_argument("--edits", type=Path, required=True)
@@ -520,8 +535,9 @@ def build_parser():
     docs.add_argument("--title")
     docs.add_argument("--cover", action="store_true")
     docs.add_argument("--contents", action="store_true")
-    docs.add_argument("--scope", choices=("pages", "collection"), default="pages")
+    docs.add_argument("--scope", choices=("pages", "collection", "custom"), default="pages")
     docs.add_argument("--asset-audit", action="store_true", help="附加实际导出的裁切与表格替换清单")
+    docs.add_argument("--source-map", action="store_true", help="附加各输出的来源和顺序")
     confirm = commands.add_parser("confirm-objects", help="保存人工核对过的原生公式和表格")
     confirm.add_argument("project", type=Path)
     confirm.add_argument("--objects", type=Path, required=True)

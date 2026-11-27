@@ -97,6 +97,7 @@ class Section:
     anchor: str
     titled: bool = True
     omitted_margins: tuple[Rect, ...] = ()
+    title_bounds: Rect | None = None
 
 
 def join_lines(lines, value_for=lambda line: line.text):
@@ -415,7 +416,8 @@ def sections_for(sheets, mode, auto_figures):
                 blocks.remove(opening)
             # A title-only sheet still has its title as printable content.
             sections.append(Section(sheet, tuple(blocks), title or f"原图 {number}", f"section{number}",
-                                    bool(title), tuple(line.bounds for line in margin_lines)))
+                                    bool(title), tuple(line.bounds for line in margin_lines),
+                                    opening.bounds if opening and title == opening.value else None))
     return tuple(sections)
 
 

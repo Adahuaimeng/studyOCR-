@@ -75,7 +75,7 @@ class StudyPage:
     def photo_sheet(self):
         scan = self.scan
         if scan is None:
-            return self._sheet(Scan(self.image, self.bounds, (), 0))
+            return replace(self._sheet(Scan(self.image, self.bounds, (), 0)), blocks=())
         return self._sheet(replace(scan, image=self.image, area=self.bounds,
                                   lines=translate_lines(scan.lines, scan.area.left, scan.area.top),
                                   suppressed_lines=translate_lines(scan.suppressed_lines, scan.area.left, scan.area.top)))
@@ -178,7 +178,7 @@ def reviewed_line(line):
     if line.original_text is not None:
         return line
     if line.role is not None or line.review_order is not None:
-        return replace(line, original_text=line.text)
+        return replace(line, original_text="")
     return None
 
 
