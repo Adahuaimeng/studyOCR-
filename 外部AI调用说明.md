@@ -124,6 +124,8 @@ Agent 可按识别结果修订文字或类别。把以下 JSON 保存为 `修改
 
 ### 追溯校对和文档来源
 
+桌面导入的扫描页可带 `pdf_origin`，包括本次导入的文档 ID、原 PDF 页号和渲染 DPI。`preprocessing` 描述页面设定的下次识别前处理。`split_origin` 给出拆分页与整张出处的坐标关系。`active_document_order` 列出当前用于普通批量识别、文档流和导出的页面。默认 JSON 仍含工作稿里的所有页，可按该顺序字段选择当前使用的版本。
+
 `inspect --source-map` 附加 `source_map`，提供页面、错题选区和已保存的自选导出顺序。默认 JSON v1 结构照常可用。
 
 - `source_id` 是工作稿页面 ID，`sheet_name` 可为错题选区名称。`bounds` 是软件当前显示方向下的整页坐标，`input_bounds` 是图片导入并应用初始显示方向后、软件旋转前的坐标。两者均为 `[left, top, right, bottom]` 像素矩形。
