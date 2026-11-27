@@ -26,3 +26,5 @@ python -m tests.baseline --warm --portable ".\发布 版本三\StudyOCR-1.2.0-wi
 ## Git 工作方式
 
 从发布基线建立开发分支，按一项可验证的变更提交。先提交用例或预期，再提交功能，最后独立记录实测结果。公开分支合入前至少运行默认检查，涉及 OCR 或布局变化时再运行实拍。测试使用合成稿和已公开样图，本机发布包及反馈材料由 `.gitignore` 排除。
+
+验证工作稿原图坐标、重识别保留、批量恢复与自选导出的新增检查可通过 `python -m unittest tests.test_document_source -v` 单独运行。

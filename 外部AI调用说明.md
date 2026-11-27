@@ -122,4 +122,19 @@ Agent 可按识别结果修订文字或类别。把以下 JSON 保存为 `修改
 
 `inspect --document-flow` 可在原有 JSON v1 结果后附加 A4 讲义文档流。行内片段按正文读取顺序列出，并使用原图 `bounds` 和现有 `line_ids` 定位来源。状态 `confirmed` 表示已核对且有可编辑的公式结构，`text_only` 表示目前作为可搜索文字，`needs_review` 表示待对照原图，`text` 表示普通正文。识别置信度是源 OCR 行的分数。一个确认选区包含多段时，片段共用该选区坐标。
 
+### 追溯校对和文档来源
+
+`inspect --source-map` 附加 `source_map`，提供页面、错题选区和已保存的自选导出顺序。默认 JSON v1 结构照常可用。
+
+- `source_id` 是工作稿页面 ID，`sheet_name` 可为错题选区名称。`bounds` 是软件当前显示方向下的整页坐标，`input_bounds` 是图片导入并应用初始显示方向后、软件旋转前的坐标。两者均为 `[left, top, right, bottom]` 像素矩形。
+- `block_id` 用于关联同一页上的文字行、原生对象和生成块。文字或类别校对、保存重开、软件旋转以及切换导出预设时，原图范围相同的来源可继续关联。重新识别改变原图区间，或手动拆并改变边界时，新的块可能得到新的 ID。发送修改仍使用最近一次 `inspect` 返回的 `line_id`，已有校对协议继续有效。
+- `lines` 与 `objects` 表示当前范围内外可核对的文字与原生对象，其中 `state` 区分人工确认与识别结果，原生对象用 `in_scope` 标识有无落在当前识别范围。`ocr_text` 可保留首次修改前的 OCR，人工补录或历史稿没有原始证据时允许为空。`suggestions` 是结构候选，`suppressed_ocr` 是重识别时被人工确认覆盖的候选，`inactive_confirmations` 是留在工作稿中的选区外确认。
+- `export --source-map` 附加按格式排列的 `source_maps`。A4 讲义列出实际参与排版的来源和块，照片 PDF 列出输出页与进入搜索层的来源 ID。裁切含现有 `asset_id` 与基于原图范围的 `source_asset_id`。
+- `export --scope custom` 使用工作稿保存的自选页序。照片 PDF 可含未识别的整页。Word 与白底 PDF 遇到自选未识别页会提示，避免先生成不完整的文件。已有 `pages` 和 `collection` 的范围含义照常。
+
+```powershell
+& $ocr inspect .\练习.ocrproj --source-map
+& $ocr export .\练习.ocrproj --scope custom --layout handout --pdf-style photo --docx .\订正.docx --pdf .\照片.pdf --source-map
+```
+
 在 `export` 后加 `--asset-audit` 可得到按文档格式分列的 `asset_audit`。每个资产含 `asset_id`、旋转校正后原图的 `bounds`，拼合图还列出 `parts`。单元格截图给出所在表格的范围和从 1 开始的行列号。原生表格的 `replacements` 记录可能由该表格取代的检测区域及仍保留的单元格裁切 ID。原生表格可使用 `@crop(左,上,右,下)` 作为单元格内容，坐标以表格框的宽高归一化为 0–1000。
