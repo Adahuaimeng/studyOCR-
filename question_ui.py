@@ -27,6 +27,7 @@ class QuestionPanel(ttk.Frame):
         menu = tk.Menu(edit, tearoff=False)
         edit.configure(menu=menu)
         menu.add_command(label="收录到错题本", command=self.collect)
+        menu.add_command(label="导出学生版与教师版…", command=self.app.open_worksheet)
         menu.add_separator()
         menu.add_command(label="按框选新增题", command=self.add_question)
         for label, command in (("添加框选区域", self.add_part), ("更改区域类型", self.change_role)):

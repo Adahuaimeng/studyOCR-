@@ -107,7 +107,8 @@ class NotebookPanel(ttk.Frame):
         menu = tk.Menu(more, tearoff=False)
         more.configure(menu=menu)
         for label, action in (("查看保留图像", self.show_image), ("上移", lambda: self.move(-1)),
-                              ("下移", lambda: self.move(1)), ("移除", self.remove)):
+                              ("下移", lambda: self.move(1)), ("移除", self.remove),
+                              ("导出学生版与教师版…", lambda: self.app.open_worksheet(notebook=True))):
             menu.add_command(label=label, command=action)
 
         filters = ttk.Frame(self)

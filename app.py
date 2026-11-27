@@ -31,6 +31,7 @@ from quick_workflow import QuickPreset, needs_quick_review, page_failed, quick_s
 from reconstruction import reconstruction_queue, selection_proposal, validate_confirmation
 from structured import structured_text
 from table_review_ui import TableReviewDialog
+from worksheet_ui import WorksheetDialog
 from study import (
     BlockFormat, Extraction, MAX_PAGES, MAX_PIXELS, StructuredBlock, StudyDraft, StudyPage,
     apply_scan, collect_selection, expand_review_scope, image_key, read_draft, rotate_page,
@@ -710,6 +711,7 @@ class Application:
                        self.recover_batch_button, self.organize_button):
             self.add_menu_button(batch_menu, button)
         file_menu.add_command(label="打开 Word / PDF 编辑", command=self.open_document)
+        file_menu.add_command(label="导出学生版与教师版…", command=self.open_worksheet)
         file_menu.add_separator()
         file_menu.add_command(label="退出", command=self.close)
         for button in (self.edit_button, self.label_button, self.assume_printed, self.split_button,
@@ -2273,6 +2275,10 @@ class Application:
     def show_study_notebook(self):
         self.result_tabs.select(self.collection_panel)
         self.collection_tabs.select(self.notebook_panel)
+
+    def open_worksheet(self, *, notebook=False):
+        if not self.busy:
+            WorksheetDialog(self, ImagePreview, notebook=notebook)
 
     def jump_to_selection(self):
         selected = self.clips.curselection()
