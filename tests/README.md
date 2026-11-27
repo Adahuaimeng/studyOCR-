@@ -30,3 +30,5 @@ python -m tests.baseline --warm --portable ".\发布 版本三\StudyOCR-1.2.0-wi
 验证工作稿原图坐标、重识别保留、批量恢复与自选导出的新增检查可通过 `python -m unittest tests.test_document_source -v` 单独运行。
 
 扫描 PDF 导入、单页故障、纠偏坐标、原图保真和双页切换可用 `python -m unittest tests.test_scan_import -v` 复跑。用例现场生成图像型 PDF。
+
+用 `python -m unittest tests.test_quick_workflow -v` 检查快速推荐、自选顺序、双轨导出与空页处理。验证桌面时，导入两页扫描 PDF 后点击推荐，等待照片预览并保存。随后用「其他结果」预览 A4 Word 并保存，核对两份输出的页序及 Word 结构。另点「原图复核」检查是否能定位。首次保存对话框和人工复核单列。
