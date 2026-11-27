@@ -1415,6 +1415,16 @@ class Application:
                 self.status.set(f"原图已定位 · {page.name}")
                 return
 
+    def review_worksheet_text(self, part):
+        page = next(page for page in self.draft.pages if page.id == part.page_id)
+        form = ReviewDialog(
+            self.root, "校订练习用正文", [("body", "可发布的题干或选项", part.worksheet_text, ())],
+            source_image=part.display_bounds(page).crop(page.image),
+            validator=lambda fields: part.with_worksheet_text(fields["body"]),
+            hint="只输入要给学生看的文字。两版练习在此区域使用这段文字。留空可恢复 OCR。",
+        ).result
+        return part.with_worksheet_text(form["body"]) if form else None
+
     def refresh_regions(self):
         self.preview.regions = self.regions
         self.preview.structured = tuple(block.bounds for block in self.page.blocks) if self.page else ()

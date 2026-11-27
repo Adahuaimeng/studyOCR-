@@ -12,9 +12,10 @@ from file_publish import publish_files
 from ocr_core import Rect, Scan, TextKind, TextLine
 from question_regions import Question, QuestionPart, QuestionRole as Role
 from study import StudyDraft, StudyPage, rotate_page, split_page
+from study import read_draft, write_draft
 from study_notebook import EntryKind, EntryMode, NotebookEntry
-from worksheet import prepare_worksheet, worksheet_sources
-from worksheet_render import save_worksheet
+from worksheet import Content, prepare_worksheet, worksheet_sources
+from worksheet_render import save_pdf, save_word, save_worksheet
 
 
 def page_with_lines(name, values, size=(450, 550)):
@@ -163,6 +164,29 @@ class WorksheetTest(unittest.TestCase):
         self.assertFalse(worksheet.issues)
         self.assertEqual([token.text for token in worksheet.student[0]], ["函数图象", "求交点的横坐标"])
 
+    def test_reviewed_worksheet_text_replaces_overlaid_ocr_and_stays_with_its_source(self):
+        stem, answer = Rect(10, 15, 205, 45), Rect(155, 20, 230, 45)
+        page = page_with_lines("叠写题.png", [(stem, "第8题 求和 RAWSECRET", TextKind.REVIEW),
+                                           (answer, "OVERLAYSECRET", TextKind.HANDWRITTEN)])
+        corrected = part(page, stem, Role.STEM).with_worksheet_text("第8题 求和")
+        hidden = part(page, answer, Role.ANSWER)
+        question = Question("q", "题目", (corrected, hidden))
+        draft = StudyDraft([page], questions=(question,))
+        worksheet = prepare_worksheet(draft, worksheet_sources(draft))
+        self.assertFalse(worksheet.issues)
+        self.assertEqual([item.text for item in worksheet.student[0]], ["求和"])
+        self.assertIn("OVERLAYSECRET", [item.text for item in worksheet.teacher[0]])
+        self.assertFalse(any(item.png for item in worksheet.student[0]))
+        with TemporaryDirectory() as folder:
+            workbook = Path(folder) / "repeat.ocrproj"
+            write_draft(draft, workbook)
+            self.assertEqual(read_draft(workbook).questions, (question,))
+        with self.assertRaises(ValueError):
+            hidden.with_worksheet_text("答案")
+        unsafe = corrected.with_worksheet_text("题干。答案：甲")
+        draft.questions = (question.edited((unsafe, hidden)),)
+        self.assertTrue(prepare_worksheet(draft, worksheet_sources(draft)).issues)
+
     def test_pair_publication_rolls_back_when_a_destination_exists(self):
         with TemporaryDirectory() as folder:
             first, second = (Path(folder) / name for name in ("student.pdf", "teacher.pdf"))
@@ -172,3 +196,20 @@ class WorksheetTest(unittest.TestCase):
                                (second, lambda path: path.write_bytes(b"teacher"))])
             self.assertFalse(first.exists())
             self.assertEqual(second.read_bytes(), b"existing")
+
+    def test_captioned_figure_moves_with_its_preceding_prompt(self):
+        data = BytesIO()
+        Image.new("RGB", (510, 230), "blue").save(data, format="PNG")
+        parts = tuple(Content(Role.STEM, text=f"前面的练习内容 {i}") for i in range(28))
+        parts += (Content(Role.STEM, text="请观察下图"),
+                  Content(Role.FIGURE, png=data.getvalue(), size=(510, 230)))
+        with TemporaryDirectory() as folder:
+            docx, pdf = (Path(folder) / name for name in ("practice.docx", "practice.pdf"))
+            save_word(docx, (parts,), "图表练习")
+            preceding = next(para for para in Document(docx).paragraphs if para.text == "请观察下图")
+            self.assertTrue(preceding.paragraph_format.keep_with_next)
+            save_pdf(pdf, (parts,), "图表练习")
+            pages = PdfReader(pdf).pages
+            self.assertGreater(len(pages), 1)
+            picture_page = next(page for page in pages if page.images)
+            self.assertIn("请观察下图", picture_page.extract_text())

@@ -116,14 +116,33 @@ def prepare_worksheet(draft, sources):
         safe, full = [], []
         student_seen, teacher_seen = set(), set()
         visible_areas = {}
+        transcribed_areas = {}
         for region in item.parts:
-            if region.role not in PRIVATE_ROLES:
-                visible_areas.setdefault(region.page_id, []).append(region.display_bounds(pages[region.page_id]))
+            bounds = region.display_bounds(pages[region.page_id])
+            if region.worksheet_text:
+                transcribed_areas.setdefault(region.page_id, []).append(bounds)
+            elif region.role not in PRIVATE_ROLES:
+                visible_areas.setdefault(region.page_id, []).append(bounds)
         numbered = False
         visible_stem = False
         for part in item.parts:
             page = pages[part.page_id]
             area = part.display_bounds(page)
+            plain_number = not numbered and part.role == Role.STEM
+            numbered = numbered or plain_number
+            if part.worksheet_text:
+                # An independently transcribed region contributes no OCR text or pixels.
+                values = part.worksheet_text.splitlines()
+                if plain_number:
+                    values[0] = OLD_NUMBER.sub("", values[0], count=1)
+                contents = tuple(Content(part.role, text=value.strip()) for value in values if value.strip())
+                full.extend(contents)
+                if any(begins_solution(value) for value in values):
+                    issues.append(WorksheetIssue(number, part, "练习用正文含答案或解析标记，请核对后修改。"))
+                else:
+                    safe.extend(contents)
+                    visible_stem |= bool(contents) and part.role == Role.STEM
+                continue
             key, source_box = original_location(part, pages)
             hidden = exclusions.get(key, ())
             private = part.role in PRIVATE_ROLES
@@ -142,10 +161,11 @@ def prepare_worksheet(draft, sources):
                 continue
 
             full_lines = []
-            plain_number = not numbered and part.role == Role.STEM
-            numbered = numbered or plain_number
             for line, bounds in candidates:
                 if line.kind == TextKind.OMIT or not line.text.strip():
+                    continue
+                if not private and any(box.intersection(bounds) == bounds
+                                       for box in transcribed_areas.get(page.id, ())):
                     continue
                 occurrence = (page.id, line)
                 value = line.text.strip()
@@ -165,7 +185,7 @@ def prepare_worksheet(draft, sources):
                     continue
                 if area.intersection(bounds) != bounds:
                     if (overlap_fraction(bounds, area) >= 0.45
-                            and not any(box.intersection(bounds) == bounds for box in visible_areas[page.id])):
+                            and not any(box.intersection(bounds) == bounds for box in visible_areas.get(page.id, ()))):
                         issues.append(WorksheetIssue(number, part, "框选只覆盖了部分文字行，请调整分区边界。"))
                     continue
                 student_seen.add(occurrence)

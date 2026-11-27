@@ -17,6 +17,8 @@ class QuestionRole(StrEnum):
 
 
 ROLE_LABELS = dict(zip(QuestionRole, ("题干", "选项", "答案", "解析", "图表")))
+WORKSHEET_TEXT_ROLES = frozenset((QuestionRole.STEM, QuestionRole.OPTION))
+MAX_WORKSHEET_TEXT = 4000
 
 
 @dataclass(frozen=True)
@@ -24,6 +26,13 @@ class QuestionPart:
     page_id: str
     bounds: Rect
     role: QuestionRole
+    worksheet_text: str = ""
+
+    def with_worksheet_text(self, value):
+        value = value.strip()
+        if len(value) > MAX_WORKSHEET_TEXT or (value and self.role not in WORKSHEET_TEXT_ROLES):
+            raise ValueError("练习用正文仅用于题干、选项，最多 4000 字")
+        return replace(self, worksheet_text=value)
 
     @classmethod
     def from_page(cls, page, bounds, role):
@@ -59,9 +68,12 @@ class Question:
 
 
 def part_data(part):
-    return {"page_id": part.page_id, "bounds": [part.bounds.left, part.bounds.top,
-                                               part.bounds.right, part.bounds.bottom],
+    data = {"page_id": part.page_id, "bounds": [part.bounds.left, part.bounds.top,
+                                              part.bounds.right, part.bounds.bottom],
             "role": part.role.value}
+    if part.worksheet_text:
+        data["worksheet_text"] = part.worksheet_text
+    return data
 
 
 def question_data(question):
@@ -78,6 +90,10 @@ def read_parts(entries, pages):
         if len(coords) != 4 or any(type(value) is not int for value in coords):
             raise ValueError("工作稿中的原图区域无效")
         part = QuestionPart(entry["page_id"], Rect(*coords), QuestionRole(entry["role"]))
+        value = entry.get("worksheet_text", "")
+        if not isinstance(value, str):
+            raise ValueError("工作稿中的练习用正文无效")
+        part = part.with_worksheet_text(value)
         page = pages[part.page_id]
         box = part.display_bounds(page)
         if box.intersection(page.bounds) != box:

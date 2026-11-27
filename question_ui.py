@@ -8,7 +8,7 @@ from tkinter import messagebox, ttk
 from uuid import uuid4
 
 from question_detection import propose_questions, refresh_questions
-from question_regions import Question, QuestionPart, QuestionRole, ROLE_LABELS
+from question_regions import Question, QuestionPart, QuestionRole, ROLE_LABELS, WORKSHEET_TEXT_ROLES
 
 
 class QuestionPanel(ttk.Frame):
@@ -36,6 +36,7 @@ class QuestionPanel(ttk.Frame):
                 roles.add_command(label=name, command=lambda role=role, action=command: action(role))
             menu.add_cascade(label=label, menu=roles)
         menu.add_command(label="用框选调整边界", command=self.resize_part)
+        menu.add_command(label="校订练习用正文…", command=self.edit_worksheet_text)
         menu.add_separator()
         menu.add_command(label="从此区域拆题", command=self.split)
         menu.add_command(label="与下一题合并", command=self.merge)
@@ -82,7 +83,8 @@ class QuestionPanel(ttk.Frame):
                              values=(names[first.page_id],), open=question.id in expanded)
             for index, part in enumerate(question.parts):
                 self.tree.insert(question.id, "end", f"{question.id}:{index}",
-                                 text=ROLE_LABELS[part.role], values=(names[part.page_id],))
+                                 text=ROLE_LABELS[part.role] + (" · 已校订" if part.worksheet_text else ""),
+                                 values=(names[part.page_id],))
         if selected and self.tree.exists(selected):
             self.tree.selection_set(selected)
             self.tree.see(selected)
@@ -199,7 +201,17 @@ class QuestionPanel(ttk.Frame):
             self.replace_current(index, (question.edited(parts),), f"{question.id}:{part_index}")
 
     def change_role(self, role):
-        self.change_part(lambda part: replace(part, role=role))
+        self.change_part(lambda part: replace(part, role=role,
+                                              worksheet_text=part.worksheet_text if role in WORKSHEET_TEXT_ROLES else ""))
+
+    def edit_worksheet_text(self):
+        def edit(part):
+            if part.role not in WORKSHEET_TEXT_ROLES:
+                self.app.status.set("请选择题干或选项区域校订练习用正文")
+                return None
+            return self.app.review_worksheet_text(part)
+
+        self.change_part(edit)
 
     def resize_part(self):
         self.change_part(lambda part: self.from_selection(part.role))

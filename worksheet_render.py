@@ -1,6 +1,7 @@
 """Render only the prepared exercise content and fresh figure crops."""
 
 from io import BytesIO
+from itertools import chain, pairwise
 from pathlib import Path
 from xml.sax.saxutils import escape
 
@@ -41,6 +42,13 @@ def figure_size(part):
     return width * scale, height * scale
 
 
+def layout_items(questions):
+    for (role, value, part), (_, _, following) in pairwise(chain(
+        paragraph_items(questions), (("", "", None),)
+    )):
+        yield role, value, part, following is not None
+
+
 def save_word(path, questions, title):
     document = Document()
     properties = document.core_properties
@@ -50,9 +58,11 @@ def save_word(path, questions, title):
     section.left_margin = section.right_margin = section.top_margin = section.bottom_margin = Pt(MARGIN)
     styles = word_styles(document)
     document.add_paragraph(title, style=styles["title"])
-    for role, value, image in paragraph_items(questions):
+    for role, value, image, keep in layout_items(questions):
         if not image:
-            document.add_paragraph(value, style=styles[role])
+            paragraph = document.add_paragraph(value, style=styles[role])
+            if keep:
+                paragraph.paragraph_format.keep_with_next = True
         else:
             paragraph = document.add_paragraph()
             paragraph.alignment = WD_ALIGN_PARAGRAPH.CENTER
@@ -64,22 +74,22 @@ def save_word(path, questions, title):
 def save_pdf(path, questions, title):
     fonts = pdf_fonts()
 
-    def paragraph(value, role):
+    def paragraph(value, role, keep=False):
         style = STYLES[role]
         props = ParagraphStyle(role, fontName=fonts[0], fontSize=style.size, leading=style.leading,
                                leftIndent=style.indent, spaceBefore=style.before, spaceAfter=style.after,
-                               keepWithNext=role in ("title", "heading", "callout_label"), wordWrap="CJK")
+                               keepWithNext=keep or role in ("title", "heading", "callout_label"), wordWrap="CJK")
         markup = "".join(f'<font name="{font}">{escape(part)}</font>' for font, part in pdf_text_runs(value, fonts))
         return Paragraph(markup, props)
 
     story = [paragraph(title, "title")]
-    for role, value, part in paragraph_items(questions):
+    for role, value, part, keep in layout_items(questions):
         if part:
             picture = Image(BytesIO(part.png), *figure_size(part))
             picture.hAlign, picture.spaceAfter = "CENTER", 6
             story.append(picture)
         else:
-            story.append(paragraph(value, role))
+            story.append(paragraph(value, role, keep))
     SimpleDocTemplate(str(path), pagesize=(WIDTH, HEIGHT), leftMargin=MARGIN, rightMargin=MARGIN,
                       topMargin=MARGIN, bottomMargin=MARGIN, title=title, author="", subject="").build(story)
 
