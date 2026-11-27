@@ -1,14 +1,12 @@
 """Command-line OCR and document handoff for local AI agents."""
 
 from argparse import ArgumentParser
-from contextlib import ExitStack, redirect_stdout
+from contextlib import redirect_stdout
 from dataclasses import replace
 from hashlib import sha256
 import json
-import os
 from pathlib import Path
 import sys
-from tempfile import NamedTemporaryFile
 
 from PIL import Image
 from batch_jobs import pending_indices
@@ -18,6 +16,7 @@ from document_source import SourcePage, coordinates as rectangle, source_documen
 from handout import HandoutOptions, sections_for
 from export_audit import document_assets
 from exports import image_regions, local_blocks, page_layout, sheet_caption_links
+from file_publish import publish_files
 from illustrations import illustration_role, pixel_area
 from ocr_core import LocalOcr, Rect, TextKind, open_image
 from ocr_quality import ROTATIONS, quality_result, recognize_page
@@ -171,34 +170,6 @@ def output_destinations(requested, inputs):
             raise FileNotFoundError(f"输出目录不存在：{path.parent}")
         resolved[key] = path
     return resolved
-
-
-def publish_files(outputs):
-    """Finish all writes before publishing. Existing files are never overwritten."""
-    with ExitStack() as cleanup:
-        staged = []
-        for target, write in outputs:
-            with NamedTemporaryFile(dir=target.parent, suffix=target.suffix, delete=False) as handle:
-                pending = Path(handle.name)
-            cleanup.callback(pending.unlink, missing_ok=True)
-            write(pending)
-            staged.append((pending, target, pending.stat()))
-        published = []
-        try:
-            for pending, target, stamp in staged:
-                if os.name == "nt":
-                    pending.rename(target)
-                else:
-                    os.link(pending, target)
-                published.append((target, stamp))
-        except OSError:
-            for target, stamp in published:
-                try:
-                    if os.path.samestat(stamp, target.lstat()):
-                        target.unlink()
-                except OSError:
-                    pass
-            raise
 
 
 def publish_result(result, destinations, draft=None):
