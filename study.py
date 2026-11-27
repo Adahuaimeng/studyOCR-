@@ -1,6 +1,6 @@
 """Study pages, saved selections, and the portable working draft format."""
 
-from dataclasses import dataclass, field, replace
+from dataclasses import asdict, dataclass, field, replace
 from enum import StrEnum
 from hashlib import sha256
 import json
@@ -11,6 +11,7 @@ from PIL import Image
 
 from ocr_core import Rect, Scan, TextKind, TextLine
 from ocr_quality import ANGLES, rotated_bounds, rotated_image
+from page_preprocess import Preprocessing
 
 
 MAX_PAGES = 200
@@ -42,6 +43,36 @@ class StructuredBlock:
     value: str
 
 
+@dataclass(frozen=True)
+class PdfOrigin:
+    name: str
+    page: int
+    total: int
+    dpi: float
+    document_id: str
+
+    def __post_init__(self):
+        if (not isinstance(self.name, str) or not self.name
+                or not isinstance(self.document_id, str) or not self.document_id
+                or type(self.page) is not int or type(self.total) is not int
+                or not 1 <= self.page <= self.total or type(self.dpi) not in (float, int)
+                or not 0 < self.dpi <= 300):
+            raise ValueError("工作稿中的 PDF 来源无效。")
+
+
+@dataclass(frozen=True)
+class SplitOrigin:
+    parent_id: str
+    area: Rect
+    parent_size: tuple[int, int]
+    parent_rotation: int
+    index: int
+
+    @property
+    def input_bounds(self):
+        return rotated_bounds(self.area, self.parent_size, (-self.parent_rotation) % 360)
+
+
 @dataclass
 class StudyPage:
     name: str
@@ -57,6 +88,10 @@ class StudyPage:
     duplicate: bool = False
     handout_title: str = ""
     inactive_reviews: tuple[TextLine, ...] = ()
+    pdf_origin: PdfOrigin | None = None
+    preprocessing: Preprocessing = field(default_factory=Preprocessing)
+    split_origin: SplitOrigin | None = None
+    split_enabled: bool = False
 
     @property
     def bounds(self) -> Rect:
@@ -70,7 +105,8 @@ class StudyPage:
     def _sheet(self, scan):
         return ExportSheet(scan, self.regions, self.blocks, self.figure_exclusions, self.figure_captions,
                            self.id, self.name, self.bounds, self.handout_title, self.rotation, self.name,
-                           self.inactive_reviews)
+                           self.inactive_reviews, pdf_origin=self.pdf_origin, preprocessing=self.preprocessing,
+                           split_origin=self.split_origin)
 
     def photo_sheet(self):
         scan = self.scan
@@ -95,6 +131,9 @@ class ExportSheet:
     source_rotation: int = 0
     source_page_name: str = ""
     inactive_reviews: tuple[TextLine, ...] = ()
+    pdf_origin: PdfOrigin | None = None
+    preprocessing: Preprocessing = field(default_factory=Preprocessing)
+    split_origin: SplitOrigin | None = None
 
 
 @dataclass(frozen=True)
@@ -112,7 +151,8 @@ class Selection:
         image = self.area.crop(page.image)
         return ExportSheet(Scan(image, self.area, self.lines, 0), self.regions, self.blocks,
                            self.figure_exclusions, self.figure_captions, page.id, self.name, page.bounds,
-                           source_rotation=page.rotation, source_page_name=page.name)
+                           source_rotation=page.rotation, source_page_name=page.name, pdf_origin=page.pdf_origin,
+                           split_origin=page.split_origin)
 
 
 @dataclass
@@ -135,6 +175,11 @@ class StudyDraft:
         pages = {page.id: page for page in self.pages}
         return tuple(pages[page_id] for page_id in self.export_order if page_id in pages)
 
+    def document_pages(self):
+        split = {page.id for page in self.pages if page.split_enabled}
+        return tuple(page for page in self.pages
+                     if (page.split_origin.parent_id in split if page.split_origin else page.id not in split))
+
     def document_sheets(self, scope, *, full_photo=False):
         if scope == "collection":
             return self.selection_sheets()
@@ -143,12 +188,83 @@ class StudyDraft:
             if not full_photo and any(page.scan is None for page in pages):
                 raise ValueError("自选导出范围含尚未识别的页面。")
         elif scope == "pages":
-            pages = (page for page in self.pages if page.scan is not None)
+            pages = (page for page in self.document_pages() if page.scan is not None)
         elif scope == "current":
             pages = (self.pages[self.active_index],) if self.pages and self.pages[self.active_index].scan else ()
         else:
             raise ValueError("未知的文档范围。")
         return tuple(page.photo_sheet() if full_photo else page.export_sheet() for page in pages)
+
+
+def split_group(draft, page):
+    parent_id = page.split_origin.parent_id if page.split_origin else page.id
+    parent = next(item for item in draft.pages if item.id == parent_id)
+    children = tuple(item for item in draft.pages if item.split_origin and item.split_origin.parent_id == parent_id)
+    return parent, tuple(sorted(children, key=lambda item: item.split_origin.index))
+
+
+def set_split_enabled(draft, parent, children, enabled):
+    parent.split_enabled = enabled
+    if enabled:
+        replacements = {parent.id: tuple(child.id for child in children)}
+    else:
+        replacements = {child.id: (parent.id,) for child in children}
+    draft.export_order = tuple(dict.fromkeys(value for key in draft.export_order
+                                             for value in replacements.get(key, (key,))))
+
+
+def split_page(draft, page, *, vertical, cut):
+    # Keep the original and both derived pages so toggling the split never discards edits.
+    parent, children = split_group(draft, page)
+    if children:
+        set_split_enabled(draft, parent, children, True)
+        return children
+    w, h = parent.image.size
+    if not 0 < cut < (w if vertical else h):
+        raise ValueError("拆分线需要位于原图内部。")
+    if len(draft.pages) + 2 > MAX_PAGES or sum(p.image.width * p.image.height for p in draft.pages) + w * h > MAX_PIXELS:
+        raise ValueError("当前工作稿没有足够空间保留原图和两张拆分页。")
+    areas = (Rect(0, 0, cut, h), Rect(cut, 0, w, h)) if vertical else (Rect(0, 0, w, cut), Rect(0, cut, w, h))
+    labels = ("左页", "右页") if vertical else ("上页", "下页")
+    children = tuple(split_child(parent, area, index, label) for index, (area, label) in enumerate(zip(areas, labels)))
+    start = next(index for index, item in enumerate(draft.pages) if item.id == parent.id) + 1
+    draft.pages[start:start] = children
+    set_split_enabled(draft, parent, children, True)
+    return children
+
+
+def split_child(parent, area, index, label):
+    image = area.crop(parent.image)
+    origin = SplitOrigin(parent.id, area, parent.image.size, parent.rotation, index)
+    page = StudyPage(f"{parent.name} · {label}", image, pdf_origin=parent.pdf_origin, split_origin=origin)
+
+    def local_regions(regions):
+        return tuple(overlap.relative_to(area) for box in regions if (overlap := area.intersection(box)) is not None)
+
+    def contained(box):
+        return area.intersection(box) == box
+
+    def lines_from(lines, original, new):
+        return tuple(replace(line, bounds=bounds.relative_to(new)) for line in lines
+                     if contained(bounds := line.bounds.translated(original.left, original.top)))
+
+    page.regions = local_regions(parent.regions)
+    page.figure_exclusions = local_regions(parent.figure_exclusions)
+    page.blocks = tuple(replace(block, bounds=block.bounds.relative_to(area)) for block in parent.blocks
+                        if contained(block.bounds))
+    page.figure_captions = tuple((crop.relative_to(area), line.relative_to(area))
+                                 for crop, line in parent.figure_captions if contained(crop) and contained(line))
+    page.inactive_reviews = lines_from(parent.inactive_reviews, parent.bounds, area)
+    prep = parent.preprocessing
+    crop = area.intersection(prep.crop) if prep.crop else None
+    page.preprocessing = replace(prep, crop=crop.relative_to(area) if crop else None)
+    if (scan := parent.scan) and (intersection := scan.area.intersection(area)):
+        scope = intersection.relative_to(area)
+        lines = lines_from(scan.lines, scan.area, intersection)
+        if lines or page.blocks:
+            page.scan = Scan(image if scope == page.bounds else scope.crop(image), scope, lines, 0,
+                             lines_from(scan.suppressed_lines, scan.area, intersection))
+    return page
 
 
 def translate_lines(lines, x, y):
@@ -260,6 +376,8 @@ def rotate_page(draft, page, angle, image=None):
     page.figure_exclusions = tuple(transform(bounds) for bounds in page.figure_exclusions)
     page.figure_captions = tuple((transform(crop), transform(line)) for crop, line in page.figure_captions)
     page.blocks = transform_blocks(page.blocks)
+    if page.preprocessing.crop:
+        page.preprocessing = replace(page.preprocessing, crop=transform(page.preprocessing.crop))
     page.inactive_reviews = tuple(replace(line, bounds=transform(line.bounds)) for line in page.inactive_reviews)
     if page.scan:
         scan = page.scan
@@ -360,6 +478,17 @@ def write_draft(draft, path):
             if page.inactive_reviews:
                 item["inactive_reviews"] = {"lines": [_line(line) for line in page.inactive_reviews],
                                             **line_metadata(page.inactive_reviews)}
+            if page.pdf_origin is not None:
+                item["pdf_origin"] = asdict(page.pdf_origin)
+            if page.preprocessing.enabled:
+                item["preprocessing"] = {"angle": page.preprocessing.angle, "shadow": page.preprocessing.shadow,
+                                         "crop": _rect(page.preprocessing.crop) if page.preprocessing.crop else None}
+            if page.split_enabled:
+                item["split_enabled"] = True
+            if origin := page.split_origin:
+                item["split_origin"] = {"parent_id": origin.parent_id, "area": _rect(origin.area),
+                                        "parent_size": origin.parent_size, "parent_rotation": origin.parent_rotation,
+                                        "index": origin.index}
             key = image_key(page.image)
             previous = images.get(key)
             if previous is not None:
@@ -428,6 +557,41 @@ def _load_blocks(values, extent):
     return blocks
 
 
+def _load_split_origin(data):
+    parent, size, angle, index = data["parent_id"], data["parent_size"], data["parent_rotation"], data["index"]
+    if (not isinstance(parent, str) or not parent or len(size) != 2
+            or any(type(side) is not int or side <= 0 for side in size)
+            or type(angle) is not int or angle not in ANGLES or type(index) is not int or index not in (0, 1)):
+        raise ValueError("工作稿中的拆分来源无效。")
+    return SplitOrigin(parent, _validate_rect(data["area"], Rect(0, 0, *size)), tuple(size), angle, index)
+
+
+def _check_splits(pages, by_id):
+    def input_size(size, angle):
+        return size[::-1] if angle in (90, 270) else size
+
+    groups = {}
+    for page in pages:
+        if origin := page.split_origin:
+            parent = by_id.get(origin.parent_id)
+            if (parent is None or parent.split_origin or page.split_enabled
+                    or input_size(parent.image.size, parent.rotation) != input_size(origin.parent_size, origin.parent_rotation)
+                    or input_size(page.image.size, page.rotation) != (origin.area.width, origin.area.height)):
+                raise ValueError("工作稿中的拆分页与原页不匹配。")
+            groups.setdefault(parent.id, []).append(origin)
+    if any(page.split_enabled and page.id not in groups for page in pages):
+        raise ValueError("工作稿缺少拆分页。")
+    for origins in groups.values():
+        if len(origins) != 2 or {origin.index for origin in origins} != {0, 1}:
+            raise ValueError("工作稿的拆分页需要成对。")
+        first, second = origins
+        width, height = first.parent_size
+        if (first.parent_size != second.parent_size or first.parent_rotation != second.parent_rotation
+                or first.area.intersection(second.area)
+                or first.area.width * first.area.height + second.area.width * second.area.height != width * height):
+            raise ValueError("工作稿的拆分区域无效。")
+
+
 def read_draft(path):
     try:
         with ZipFile(path) as archive:
@@ -461,6 +625,11 @@ def read_draft(path):
                             raise ValueError("工作稿图片总像素过大")
                         image = image_file.convert("RGB")
                 page = StudyPage(str(item["name"]), image, str(item["id"]))
+                if "pdf_origin" in item:
+                    page.pdf_origin = PdfOrigin(**item["pdf_origin"])
+                page.split_enabled = item.get("split_enabled") is True
+                if "split_origin" in item:
+                    page.split_origin = _load_split_origin(item["split_origin"])
                 page.duplicate = item.get("duplicate") is True
                 title = item.get("handout_title", "")
                 if not isinstance(title, str) or len(title) > 100 or any(ord(c) < 32 for c in title):
@@ -477,6 +646,10 @@ def read_draft(path):
                 if page.id in by_id:
                     raise ValueError("工作稿中的页面编号重复")
                 extent = page.bounds
+                if "preprocessing" in item:
+                    settings = item["preprocessing"]
+                    crop = _validate_rect(settings["crop"], extent) if settings["crop"] is not None else None
+                    page.preprocessing = Preprocessing(settings["angle"], settings["shadow"], crop)
                 page.regions = tuple(_validate_rect(x, extent) for x in item["regions"])
                 page.figure_exclusions = tuple(_validate_rect(x, extent)
                                                for x in item.get("figure_exclusions", ()))
@@ -492,6 +665,7 @@ def read_draft(path):
                         raise ValueError("工作稿中的选区外确认记录无效")
                 pages.append(page)
                 by_id[page.id] = page
+            _check_splits(pages, by_id)
             selections = []
             for item in manifest["selections"]:
                 page = by_id[item["page"]]

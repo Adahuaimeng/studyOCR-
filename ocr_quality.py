@@ -1,6 +1,6 @@
 """Content-based page direction and per-page OCR diagnostics."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from hashlib import sha256
 from os import environ
 from pathlib import Path
@@ -10,6 +10,7 @@ from time import perf_counter
 from PIL import Image, ImageStat
 
 from ocr_core import Rect, Scan
+from page_preprocess import prepare_page
 
 
 ANGLES = (0, 90, 180, 270)
@@ -151,12 +152,15 @@ def inspect_scan(scan, uncertain):
     return "ok", round(mean, 4)
 
 
-def recognize_page(engine, image, area=None, *, rotation="auto", handwriting=False, mixed=False):
+def recognize_page(engine, image, area=None, *, rotation="auto", handwriting=False, mixed=False,
+                   preprocessing=None):
     began = perf_counter()
     explicit = rotation not in ("auto", "keep")
     angle = int(rotation) if explicit else 0
     uncertain = False
-    photo = thumbnail(area.crop(image) if area else image)
+    crop = preprocessing.crop if preprocessing and area is None else None
+    probe_area = area or crop
+    photo = thumbnail(probe_area.crop(image) if probe_area else image)
     blank = is_blank(photo)
     if not blank and rotation == "auto":
         key = direction_key(image, getattr(engine, "direction_model_key", None))
@@ -174,6 +178,14 @@ def recognize_page(engine, image, area=None, *, rotation="auto", handwriting=Fal
     if blank:
         scan = Scan(area.crop(image), area, (), 0)
         status, mean = "blank", None
+    elif preprocessing and (preprocessing.angle or preprocessing.shadow or crop):
+        crop = rotated_bounds(crop, size, angle) if crop else area
+        prepared = prepare_page(image, crop, preprocessing)
+        detected = engine.recognize(prepared.image, handwriting=handwriting, mixed=mixed)
+        lines = tuple(replace(line, bounds=source.relative_to(area)) for line in detected.lines
+                      if (source := prepared.source_bounds(line.bounds)) is not None)
+        scan = Scan(image if area == Rect(0, 0, *image.size) else area.crop(image), area, lines, detected.seconds)
+        status, mean = inspect_scan(scan, uncertain)
     else:
         scan = engine.recognize(image, area, handwriting=handwriting, mixed=mixed)
         status, mean = inspect_scan(scan, uncertain)
