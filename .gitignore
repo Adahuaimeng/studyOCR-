@@ -3,3 +3,20 @@
 发布/
 __pycache__/
 *.py[cod]
+
+# 本机发布包、手工验收输出与反馈材料
+/.graphflow/
+/发布 版本一/
+/发布 版本二/
+/发布 版本三/
+/FFoutput/
+/第一大阶段开发/
+/版本一使用反馈/
+/版本二复测报告/
+/更进一步开发方案建议.txt
+/印刷体.jpg
+/手写体.jpg
+/混合体.jpg
+/有函数图表.jpg
+*.ocrproj
+!/tests/fixtures/v*.ocrproj
