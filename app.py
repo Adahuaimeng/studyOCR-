@@ -20,6 +20,7 @@ from document_preview import DocumentExport, prepare_document
 from export_page_ui import ExportPagesDialog
 from exports import covers, export_path, image_regions, local_blocks, page_layout, sheet_caption_links
 from handout import HandoutOptions, join_lines
+from notebook_ui import NotebookPanel
 from page_structure import ROLE_NAMES, enclosing_bounds, text_blocks
 from ocr_core import LocalOcr, Rect, TextKind, TextLine, open_image
 from ocr_quality import ScanAttempt, quality_result, recognize_page, rotated_bounds
@@ -454,6 +455,7 @@ class Application:
             ("delete_block", "移除对象", self.remove_block),
             ("show_collection", "错题集", lambda: self.result_tabs.select(self.collection_panel)),
             ("clip_jump", "定位选题原图", self.jump_to_selection),
+            ("clip_notebook", "整理到错题本…", self.collect_clip_in_notebook),
             ("clip_up", "选题上移", lambda: self.move_clip(-1)),
             ("clip_down", "选题下移", lambda: self.move_clip(1)),
             ("clip_remove", "移除选题", self.remove_clip),
@@ -557,8 +559,14 @@ class Application:
 
         self.question_panel = QuestionPanel(self.result_tabs, self)
         self.result_tabs.add(self.question_panel, text="题目分区")
-        collection = self.collection_panel = ttk.Frame(self.result_tabs, padding=8)
-        self.result_tabs.add(collection, text="错题集")
+        self.collection_panel = ttk.Frame(self.result_tabs)
+        self.result_tabs.add(self.collection_panel, text="错题集")
+        self.collection_tabs = ttk.Notebook(self.collection_panel)
+        self.collection_tabs.pack(fill="both", expand=True)
+        self.notebook_panel = NotebookPanel(self.collection_tabs, self, ImagePreview)
+        self.collection_tabs.add(self.notebook_panel, text="错题本与笔记")
+        collection = self.clip_panel = ttk.Frame(self.collection_tabs, padding=8)
+        self.collection_tabs.add(collection, text="导出选区")
         ttk.Label(collection, textvariable=self.collection_title).pack(anchor="w")
         actions = ttk.Frame(collection)
         actions.pack(side="bottom", fill="x")
@@ -572,7 +580,7 @@ class Application:
         self.clips.bind("<Double-1>", lambda event: self.jump_to_selection())
         self.clips.bind("<<ListboxSelect>>", lambda event: self.update_buttons())
         self.clip_jump.button(actions).pack(side="left", padx=(0, 4))
-        self.command_popup(actions, "选题操作", (self.clip_up, self.clip_down, self.clip_remove))
+        self.command_popup(actions, "选题操作", (self.clip_notebook, self.clip_up, self.clip_down, self.clip_remove))
         review_actions.pack(side="bottom", fill="x", pady=5)
         notebook.pack(fill="both", expand=True)
 
@@ -715,7 +723,8 @@ class Application:
             self.add_menu_button(edit_menu, button)
         collection = tk.Menu(edit_menu, tearoff=False)
         edit_menu.add_cascade(label="错题集", menu=collection)
-        for button in (self.show_collection, self.clip_jump, self.clip_up, self.clip_down, self.clip_remove):
+        for button in (self.show_collection, self.clip_jump, self.clip_notebook,
+                       self.clip_up, self.clip_down, self.clip_remove):
             self.add_menu_button(collection, button)
         self.fill_document_menu(edit_menu)
         ai_menu = tk.Menu(edit_menu, tearoff=False)
@@ -727,6 +736,7 @@ class Application:
         view_menu.add_separator()
         view_menu.add_command(label="识别结果", command=self.show_ocr_panel)
         view_menu.add_command(label="题目分区", command=lambda: self.result_tabs.select(self.question_panel))
+        view_menu.add_command(label="错题本与笔记", command=self.show_study_notebook)
         for button in (self.show_collection, self.previous_page, self.next_page,
                        self.word_preview_button, self.pdf_preview_button):
             self.add_menu_button(view_menu, button)
@@ -742,6 +752,7 @@ class Application:
             "工作区使用说明", "点「展开工具」打开识别和原图选项。\n"
             "在「视图 → 自定义快捷栏」选择常用按钮，右侧可切换识别结果、题目分区和错题集。\n"
             "识别后在「题目分区」检测题目，双击区域回原图。「调整」可用框选修正范围。\n"
+            "从「题目分区 → 调整」收录错题，或在「错题集 → 错题本与笔记」收录框选。\n"
             "在「编辑」或右侧「文档」菜单选择并排编辑或独立窗口。", parent=self.root,
         ))
         help_menu.add_command(label="外部 AI Agent 调用说明", command=self.show_agent_help)
@@ -1387,6 +1398,18 @@ class Application:
         self.preview.selection = area
         self.refresh_regions()
 
+    def locate_source(self, part):
+        for index, page in enumerate(self.draft.pages):
+            if page.id == part.page_id:
+                if index != self.draft.active_index:
+                    self.display_page(index)
+                bounds = part.display_bounds(page)
+                self.preview.review = None
+                self.set_selection(bounds)
+                self.preview.center_on(bounds)
+                self.status.set(f"原图已定位 · {page.name}")
+                return
+
     def refresh_regions(self):
         self.preview.regions = self.regions
         self.preview.structured = tuple(block.bounds for block in self.page.blocks) if self.page else ()
@@ -1559,6 +1582,7 @@ class Application:
             (self.next_review_button, ready and has_page),
             (self.delete_block, ready and is_block),
             (self.clip_jump, ready and bool(clips)),
+            (self.clip_notebook, ready and bool(clips)),
             (self.clip_up, ready and bool(clips) and clips[0] > 0),
             (self.clip_down, ready and bool(clips) and clips[0] < len(self.draft.selections) - 1),
             (self.clip_remove, ready and bool(clips)),
@@ -2230,6 +2254,7 @@ class Application:
             self.draft.selections.append(selection)
             self.mark_dirty()
             self.refresh_collection(len(self.draft.selections) - 1)
+            self.collection_tabs.select(self.clip_panel)
             result = "已收录原图" if selection.regions == (area,) else f"已收录 · {len(selection.lines)} 个文字块"
             self.status.set(f"{result} · {name.strip()}")
 
@@ -2245,6 +2270,10 @@ class Application:
         self.collection_title.set(f"{total} 道 · 双击返回源图" if total else "框选题目后收录")
         self.update_buttons()
 
+    def show_study_notebook(self):
+        self.result_tabs.select(self.collection_panel)
+        self.collection_tabs.select(self.notebook_panel)
+
     def jump_to_selection(self):
         selected = self.clips.curselection()
         if not selected or self.busy:
@@ -2253,6 +2282,11 @@ class Application:
         index = next(index for index, page in enumerate(self.draft.pages) if page.id == clip.page_id)
         self.display_page(index)
         self.set_selection(clip.area)
+
+    def collect_clip_in_notebook(self):
+        selected = self.clips.curselection()
+        if not self.busy and selected:
+            self.notebook_panel.add_clip(self.draft.selections[selected[0]])
 
     def move_clip(self, direction):
         index = self.clips.curselection()[0]
@@ -2292,6 +2326,7 @@ class Application:
     def load_workspace(self, candidate, path, journal=None):
         self.draft, self.draft_path, self.batch_journal = candidate, path, journal
         self.question_panel.reset()
+        self.notebook_panel.reset_filters()
         self.last_layout_report = None
         if candidate.export_order:
             self.target.set(CUSTOM_PAGES)

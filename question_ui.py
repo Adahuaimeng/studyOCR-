@@ -26,6 +26,8 @@ class QuestionPanel(ttk.Frame):
         edit.pack(side="left")
         menu = tk.Menu(edit, tearoff=False)
         edit.configure(menu=menu)
+        menu.add_command(label="收录到错题本", command=self.collect)
+        menu.add_separator()
         menu.add_command(label="按框选新增题", command=self.add_question)
         for label, command in (("添加框选区域", self.add_part), ("更改区域类型", self.change_role)):
             roles = tk.Menu(menu, tearoff=False)
@@ -142,17 +144,11 @@ class QuestionPanel(ttk.Frame):
     def locate(self):
         if selected := self.current():
             _, question, part_index = selected
-            part = question.parts[part_index or 0]
-            for index, page in enumerate(self.app.draft.pages):
-                if page.id == part.page_id:
-                    if index != self.app.draft.active_index:
-                        self.app.display_page(index)
-                    bounds = part.display_bounds(page)
-                    self.app.preview.review = None
-                    self.app.set_selection(bounds)
-                    self.app.preview.center_on(bounds)
-                    self.app.status.set(f"原图已定位 · {page.name} · {ROLE_LABELS[part.role]}")
-                    break
+            self.app.locate_source(question.parts[part_index or 0])
+
+    def collect(self):
+        if selected := self.current():
+            self.app.notebook_panel.add_question(selected[1])
 
     def apply(self, questions, selected=None):
         before = self.app.draft.questions
