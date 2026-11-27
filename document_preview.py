@@ -28,6 +28,7 @@ class DocumentExport:
     pdf_engine: str = "native"
     photo_dpi: int | None = None
     filter_summary: tuple[int, int, tuple[str, ...]] | None = None
+    require_all_sources: bool = False
 
     @property
     def suffix(self):
@@ -43,7 +44,15 @@ class DocumentExport:
             return any(items) or bool(review)
 
         included = tuple(sheet for sheet in self.sheets if has_content(sheet))
+        self.check_required_sources(included)
         return replace(self, sheets=included, filter_summary=self.category_summary(included))
+
+    def check_required_sources(self, included):
+        if self.require_all_sources and len(included) != len(self.sheets):
+            present = {id(sheet) for sheet in included}
+            omitted = [sheet.source_name or "未命名图片" for sheet in self.sheets if id(sheet) not in present]
+            names = "、".join(omitted[:4])
+            raise ValueError(f"{names} 等 {len(omitted)} 页没有可编辑的内容。可先校对，或选择照片版。")
 
     def category_summary(self, included):
         if self.filter_summary is not None:
@@ -88,6 +97,7 @@ class DocumentExport:
         report = self.category_report()
         if self.handout:
             sections = sections_for(self.sheets, self.mode, self.auto_figures)
+            self.check_required_sources(tuple(section.sheet for section in sections))
             if not sections:
                 raise ValueError("当前范围没有可生成讲义的内容。")
             report = report or LayoutReport()
