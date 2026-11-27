@@ -1,7 +1,7 @@
 """Source coordinates and versioned provenance shared by document outputs."""
 
 from collections import Counter, defaultdict
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from hashlib import sha256
 import json
 
@@ -89,6 +89,17 @@ def sheet_source(sheet, number, section, assets, photo_mode, suggestions):
             "suggestions": [{**item, **region("suggestion", Rect(*item["bounds"])), "state": "suggested"}
                             for item in suggestions],
             "assets": [asset_source(page, item) for item in assets]}
+    if sheet.pdf_origin is not None:
+        data["pdf_origin"] = asdict(sheet.pdf_origin)
+    if sheet.preprocessing.enabled:
+        crop = sheet.preprocessing.crop
+        data["preprocessing"] = {"angle": sheet.preprocessing.angle, "remove_shadow": sheet.preprocessing.shadow,
+                                 "crop": page.position(crop) if crop else None}
+    if origin := sheet.split_origin:
+        data["split_origin"] = {"parent_source_id": origin.parent_id, "parent_input_bounds": coordinates(origin.input_bounds),
+                                "parent_display_bounds_at_split": coordinates(origin.area),
+                                "parent_display_size_at_split": list(origin.parent_size),
+                                "parent_clockwise_at_split": origin.parent_rotation, "part": origin.index + 1}
     if section is not None:
         data["section"] = {"title": section.title, "anchor": section.anchor,
                            **(page.position(absolute(section.title_bounds)) if section.title_bounds else {})}

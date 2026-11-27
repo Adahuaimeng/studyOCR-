@@ -25,7 +25,9 @@ def folder_images(folder):
 
 def pending_indices(draft, *, failed_only=False):
     failed = lambda page: bool(page.quality and page.quality["status"] == "error")
-    return [i for i, page in enumerate(draft.pages) if failed(page) or (not failed_only and page.scan is None)]
+    active = {page.id for page in draft.document_pages()}
+    return [i for i, page in enumerate(draft.pages)
+            if page.id in active and (failed(page) or (not failed_only and page.scan is None))]
 
 
 class BatchJournal:
@@ -85,7 +87,8 @@ def run_batch(draft, indices, engine, directory, cancel, report, *, mixed, handw
         page = draft.pages[index]
         report(("progress", count, len(indices), page.name))
         try:
-            result = recognize_page(engine, page.image, rotation="auto", mixed=mixed, handwriting=handwriting)
+            result = recognize_page(engine, page.image, rotation="auto", mixed=mixed, handwriting=handwriting,
+                                    preprocessing=page.preprocessing)
         except Exception as error:
             journal.record(index, page, None)
             report(("page", index, None, str(error)))

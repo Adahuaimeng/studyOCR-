@@ -236,7 +236,8 @@ def recognize(args):
 
 def apply_recognition(engine, draft, page, args, area=None):
     result = recognize_page(engine, page.image, area, rotation=args.rotation,
-                            mixed=args.mode == "mixed", handwriting=args.mode == "handwriting")
+                            mixed=args.mode == "mixed", handwriting=args.mode == "handwriting",
+                            preprocessing=page.preprocessing)
     rotate_page(draft, page, result.rotation, result.image)
     scan = result.scan
     if args.assume_printed:
@@ -256,7 +257,7 @@ def inspect(args):
     draft = read_project(args.project)
     data = result_for(draft, "inspect", args.project.resolve(), auto_figures=not args.no_figures)
     if args.document_flow:
-        pages = {page.id: page for page in draft.pages if page.scan is not None}
+        pages = {page.id: page for page in draft.document_pages() if page.scan is not None}
         sections = sections_for([page.export_sheet() for page in pages.values()], Extraction.ALL, not args.no_figures)
         data["document_flow"] = [flow_section(section, pages[section.sheet.source_id]) for section in sections]
     if args.source_map:
@@ -265,6 +266,7 @@ def inspect(args):
         sources = source_document(sheets, suggestions=suggestions)
         sources["selection_pages"] = source_document(draft.selection_sheets())["pages"]
         sources["export_order"] = list(draft.export_order)
+        sources["active_document_order"] = [page.id for page in draft.document_pages()]
         data["source_map"] = sources
     return publish_result(data, targets)
 

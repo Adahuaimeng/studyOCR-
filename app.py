@@ -22,13 +22,15 @@ from handout import HandoutOptions, join_lines
 from page_structure import ROLE_NAMES, enclosing_bounds, text_blocks
 from ocr_core import LocalOcr, Rect, TextKind, TextLine, open_image
 from ocr_quality import ScanAttempt, quality_result, recognize_page, rotated_bounds
+from pdf_import import read_pdf_pages
+from preprocess_ui import PreprocessDialog
 from reconstruction import reconstruction_queue, selection_proposal, validate_confirmation
 from structured import structured_text
 from table_review_ui import TableReviewDialog
 from study import (
-    BlockFormat, Extraction, StructuredBlock, StudyDraft, StudyPage,
+    BlockFormat, Extraction, MAX_PAGES, MAX_PIXELS, StructuredBlock, StudyDraft, StudyPage,
     apply_scan, collect_selection, expand_review_scope, image_key, read_draft, rotate_page,
-    set_reviewed_lines, write_draft,
+    set_reviewed_lines, set_split_enabled, split_group, split_page, write_draft,
 )
 from workspace_ui import (Command, ShortcutBar, ShortcutDialog, load_preferences, load_shortcuts,
                           save_settings, save_shortcuts, settings_path)
@@ -390,6 +392,7 @@ class Application:
         self.commands = {}
         for name, label, run in (
             ("open_button", "导入图片", self.choose_images),
+            ("import_pdf_button", "导入 PDF 为识别页面…", self.choose_scan_pdf),
             ("folder_button", "导入图片文件夹…", self.choose_folder),
             ("batch_button", "继续批量识别", self.start_batch),
             ("failed_button", "重试失败页", lambda: self.start_batch(failed_only=True)),
@@ -405,6 +408,8 @@ class Application:
             ("full_button", "识别整图", self.start_scan),
             ("crop_button", "识别选区", lambda: self.start_scan(self.selection)),
             ("retry_button", "重试此页…", self.retry_page),
+            ("preprocess_button", "识别前处理…", self.edit_preprocessing),
+            ("split_pages_button", "拆分双页 / 恢复整张…", self.edit_page_split),
             ("select_button", "框选区域", self.guide_selection),
             ("clear_button", "清除框选", lambda: self.set_selection(None)),
             ("save_button", "另存截图", self.save_crop),
@@ -664,7 +669,7 @@ class Application:
         for label, menu in zip(("文件", "编辑", "视图", "帮助"),
                                (file_menu, edit_menu, view_menu, help_menu), strict=True):
             bar.add_cascade(label=label, menu=menu)
-        for button in (self.open_button, self.folder_button, self.camera_button, self.phone_button):
+        for button in (self.open_button, self.import_pdf_button, self.folder_button, self.camera_button, self.phone_button):
             self.add_menu_button(file_menu, button)
         file_menu.add_separator()
         for button in (self.open_draft_button, self.save_draft_button, self.word_button, self.pdf_button):
@@ -672,6 +677,8 @@ class Application:
         self.add_menu_button(file_menu, self.full_button)
         self.add_menu_button(file_menu, self.crop_button)
         self.add_menu_button(file_menu, self.retry_button)
+        self.add_menu_button(file_menu, self.preprocess_button)
+        self.add_menu_button(file_menu, self.split_pages_button)
         batch_menu = tk.Menu(file_menu, tearoff=False)
         file_menu.add_cascade(label="批量处理", menu=batch_menu)
         for button in (self.batch_button, self.failed_button, self.cancel_batch_button,
@@ -805,6 +812,72 @@ class Application:
             return
         count, skipped = self.import_folder(Path(picked))
         self.status.set(f"已追加 {count} 张图片 · 跳过 {skipped} 张")
+
+    def choose_scan_pdf(self):
+        if self.busy:
+            return
+        name = filedialog.askopenfilename(title="导入 PDF 为识别页面", filetypes=[("PDF", "*.pdf")],
+                                          initialdir=str(default_file_directory()), parent=self.root)
+        if not name:
+            return
+        path = Path(name)
+        page_limit = MAX_PAGES - len(self.draft.pages)
+        pixel_limit = MAX_PIXELS - sum(page.image.width * page.image.height for page in self.draft.pages)
+        inbox = Queue()
+        self.busy = True
+        self.status.set(f"正在按页读取 {path.name}…")
+        self.update_buttons()
+
+        def worker():
+            try:
+                inbox.put(read_pdf_pages(path, page_limit=page_limit, pixel_limit=pixel_limit))
+            except Exception as error:
+                inbox.put(error)
+
+        Thread(target=worker, daemon=True).start()
+        self.root.after(80, self.collect_scan_pdf, path, inbox)
+
+    def collect_scan_pdf(self, path, inbox):
+        try:
+            result = inbox.get_nowait()
+        except Empty:
+            self.root.after(80, self.collect_scan_pdf, path, inbox)
+            return
+        self.busy = False
+        if isinstance(result, Exception):
+            self.update_buttons()
+            self.status.set(f"PDF 读取失败 · {path.name}")
+            messagebox.showerror("打开 PDF 失败", str(result), parent=self.root)
+            return
+        if result.pages:
+            first = len(self.draft.pages)
+            for page in result.pages:
+                key = image_key(page.image)
+                page.duplicate = key in self.image_keys
+                self.image_keys.add(key)
+            self.draft.pages.extend(result.pages)
+            self.source_paths.add(path.resolve())
+            self.mark_dirty()
+            self.display_page(first)
+        self.update_buttons()
+        summary = f"{path.name} · 已导入 {len(result.pages)} / {result.total} 页"
+        self.status.set(summary)
+        if result.errors or result.unprocessed_from is not None:
+            self.show_scan_pdf_errors(summary, result)
+
+    def show_scan_pdf_errors(self, summary, result):
+        window = tk.Toplevel(self.root)
+        window.title("PDF 导入结果")
+        ttk.Label(window, text=summary, padding=8).pack(anchor="w")
+        details = ScrolledText(window, width=68, height=14, wrap="word")
+        details.pack(fill="both", expand=True, padx=8, pady=8)
+        for page, reason in result.errors:
+            details.insert("end", f"第 {page} 页 · {reason}\n")
+        if result.unprocessed_from is not None:
+            details.insert("end", f"第 {result.unprocessed_from}–{result.total} 页未处理。"
+                                  "可另建工作稿并导入包含这些页的 PDF。")
+        details.configure(state="disabled")
+        ttk.Button(window, text="关闭", command=window.destroy).pack(pady=(0, 8))
 
     def import_folder(self, folder):
         count = skipped = 0
@@ -1157,9 +1230,11 @@ class Application:
             self.display_page(index)
 
     def refresh_page_choices(self):
+        active = {page.id for page in self.draft.document_pages()}
         choices = [f"{n + 1}. {page.name}" + (
             f" · {page.quality['reason']}" if page.quality and page.quality["status"] != "ok" else ""
-        ) + (" · 重复页" if page.duplicate else "") for n, page in enumerate(self.draft.pages)]
+        ) + (" · 重复页" if page.duplicate else "") + (" · 备用原图/拆分页" if page.id not in active else "")
+                   for n, page in enumerate(self.draft.pages)]
         self.pages.configure(values=choices)
         if choices:
             self.pages.current(self.draft.active_index)
@@ -1224,6 +1299,8 @@ class Application:
             tip += f" · 已排除 {len(self.page.figure_exclusions)} 处"
         if self.page and self.page.figure_captions:
             tip += f" · 手动图注 {len(self.page.figure_captions)} 条"
+        if self.page and self.page.preprocessing.enabled:
+            tip += " · 已设置识别前处理"
         self.selection_label.set(tip)
         self.update_buttons()
 
@@ -1316,7 +1393,7 @@ class Application:
         if self.target.get() == COLLECTION:
             available = bool(self.draft.selections)
         elif self.target.get() == ALL_PAGES:
-            available = any(page.scan is not None for page in self.draft.pages)
+            available = any(page.scan is not None for page in self.draft.document_pages())
         elif self.target.get() == CUSTOM_PAGES:
             available = bool(self.draft.export_pages())
         else:
@@ -1324,6 +1401,7 @@ class Application:
         can_generate = ready and available and self.document_job is None
         for button, enabled in (
             (self.open_button, ready), (self.open_draft_button, ready),
+            (self.import_pdf_button, ready),
             (self.folder_button, ready),
             (self.choose_export_pages, ready and has_page),
             (self.set_handout_title, ready and has_page),
@@ -1339,6 +1417,8 @@ class Application:
             (self.full_button, ready and has_page), (self.crop_button, ready and has_box),
             (self.select_button, has_page),
             (self.retry_button, ready and has_page),
+            (self.preprocess_button, ready and has_page),
+            (self.split_pages_button, ready and has_page),
             (self.clear_button, has_box), (self.save_button, has_box),
             (self.keep_button, ready and has_box and self.selection not in self.regions),
             (self.remove_button, ready and bool(self.regions)),
@@ -1400,10 +1480,52 @@ class Application:
                 return f"第 {number} 页 · 识别完成 · {len(self.scan.lines)} 个文字块 · {self.scan.seconds:.1f} 秒{suffix}"
         return f"{self.page.name} · {self.image.width} × {self.image.height} 像素"
 
+    def edit_preprocessing(self):
+        if self.busy or not self.page:
+            return
+        settings = PreprocessDialog(self.root, self.image, self.page.bounds,
+                                    self.page.preprocessing, self.selection).result
+        if settings is not None and settings != self.page.preprocessing:
+            self.page.preprocessing = settings
+            self.mark_dirty()
+            self.refresh_regions()
+            self.status.set("已更新识别前处理 · 下次识别应用")
+
+    def edit_page_split(self):
+        if self.busy or not self.page:
+            return
+        parent, children = split_group(self.draft, self.page)
+        if children:
+            enabled = not parent.split_enabled
+            set_split_enabled(self.draft, parent, children, enabled)
+        else:
+            form = ReviewDialog(self.root, "拆分双页", [
+                ("axis", "拆分方向", "左右双页", ("左右双页", "上下双页")),
+                ("cut", "从左 / 从上计算（%）", "50", ()),
+            ], source_image=parent.image.copy(),
+                hint="原图和两张拆分页都会保留。跨切线的校对留在原图。").result
+            if not form:
+                return
+            vertical = form["axis"] == "左右双页"
+            extent = parent.image.width if vertical else parent.image.height
+            try:
+                cut = round(extent * float(form["cut"]) / 100)
+                children = split_page(self.draft, parent, vertical=vertical, cut=cut)
+            except (ValueError, OverflowError) as error:
+                messagebox.showerror("无法拆分", str(error), parent=self.root)
+                return
+            self.image_keys.update(image_key(child.image) for child in children)
+            enabled = True
+        self.mark_dirty()
+        target = children[0] if enabled else parent
+        self.display_page(next(i for i, page in enumerate(self.draft.pages) if page.id == target.id))
+        self.status.set("已启用两张拆分页 · 原图可恢复" if enabled else "已恢复整张原图 · 拆分页和校对仍保留")
+
     def start_scan(self, area=None, *, rotation=None):
         if self.image is None or self.busy:
             return
         page, image = self.page, self.image
+        preprocessing = page.preprocessing
         mixed = self.mode.get() == "混排识别"
         handwriting = self.mode.get() == "手写增强"
         rotation = rotation or ("keep" if area is not None else "auto")
@@ -1413,7 +1535,8 @@ class Application:
 
         def worker():
             try:
-                result = recognize_page(self.engine, image, area, rotation=rotation, handwriting=handwriting, mixed=mixed)
+                result = recognize_page(self.engine, image, area, rotation=rotation, handwriting=handwriting,
+                                        mixed=mixed, preprocessing=preprocessing)
                 self.inbox.put((page, result))
             except Exception as error:
                 self.inbox.put((page, error))
@@ -1501,7 +1624,7 @@ class Application:
                 self.status.set(f"{summary} · 完成 {batch.done}/{batch.total} 页 · 失败 {len(batch.errors)}")
                 if batch.errors:
                     messagebox.showwarning("批量识别", "\n".join(batch.errors[:12]), parent=self.root)
-                if batch.organize and not batch.cancel.is_set() and any(p.scan for p in self.draft.pages):
+                if batch.organize and not batch.cancel.is_set() and any(p.scan for p in self.draft.document_pages()):
                     self.preview_batch_handout()
                 return
 
@@ -2090,7 +2213,7 @@ class Application:
             if self.batch:
                 self.stop_batch()
             else:
-                self.status.set("当前页识别结束后即可关闭")
+                self.status.set("当前导入或识别结束后即可关闭")
             return
         if self.document_job is not None:
             self.status.set("正在生成文档，完成后即可关闭")
@@ -2132,7 +2255,10 @@ class Application:
     def choose_export_pages_dialog(self):
         if self.busy or not self.draft.pages:
             return False
-        selection = ExportPagesDialog(self.root, self.draft.pages, self.draft.export_order).result
+        pages = self.draft.document_pages()
+        active = {page.id for page in pages}
+        order = tuple(key for key in self.draft.export_order if key in active)
+        selection = ExportPagesDialog(self.root, pages, order).result
         if not selection:
             return False
         if selection != self.draft.export_order:
