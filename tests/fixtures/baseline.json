@@ -1,0 +1,128 @@
+{
+  "source_tag": "v1.2.0",
+  "source_commit": "5e63e3a8aba46fdc118c48435adfeaccecafaf30",
+  "legacy": [
+    {
+      "path": "tests/fixtures/v1.0.0.ocrproj",
+      "sha256": "73ae83294755fd0e45d4147500e72cb80fb857297eb673f91240fac4c1344270",
+      "page_id": "3b86dc96a9874d6b95283ae37c0ebb76",
+      "name": "page-0.png",
+      "lines": [
+        "归档样例 1／ StudyOCR",
+        "保留原图和页码供复核",
+        "Record number 001"
+      ]
+    },
+    {
+      "path": "tests/fixtures/v1.1.0.ocrproj",
+      "sha256": "03796feab8b7b20ac97029ebe60e71a39988e7b666fbb03af352dc2f50de59bf",
+      "page_id": "ca4285ac16cd4ee8ac414636456268ad",
+      "name": "page-1.png",
+      "lines": [
+        "归档样例 2／ StudyOCR",
+        "保留原图和页码供复核",
+        "Record number 002"
+      ]
+    },
+    {
+      "path": "tests/fixtures/v1.2.0.ocrproj",
+      "sha256": "c9f856bece4bf1c98ee5ad3952305bcfe014864a82eb910d3fa07c87c3d67364",
+      "page_id": "fc29de6fce70434383a3958d4141d3bb",
+      "name": "page-2.png",
+      "lines": [
+        "归档样例 3／ StudyOCR",
+        "保留原图和页码供复核",
+        "Record number 003"
+      ]
+    }
+  ],
+  "real": [
+    {
+      "group": "batch",
+      "inputs": [
+        {
+          "path": "examples/images/batch/1.jpg",
+          "sha256": "3fe061fdfba8f80fbc965ea7ee11779d3518d1ef6429a0cecb7eb247db9c028b"
+        },
+        {
+          "path": "examples/images/batch/2.jpg",
+          "sha256": "7a5550dce187317c5e207cc08382e509852140ab6427569e4c82d641f9c29a4d"
+        },
+        {
+          "path": "examples/images/batch/3.jpg",
+          "sha256": "0701bd6db819c5b1134773fc7a0c427f9fe7d72030a3f0b616b4f3217de193d7"
+        },
+        {
+          "path": "examples/images/batch/4.jpg",
+          "sha256": "6308eec61c5a505abf5c86758a29aa4a9cc04b5b6263c31c7ccab3dfcb8b20dc"
+        },
+        {
+          "path": "examples/images/batch/5.jpg",
+          "sha256": "be0ffaeabef0653144055238b29ae935c05ebaa467432979c6a2e5784fbac176"
+        }
+      ],
+      "rotations": [
+        0,
+        180,
+        270,
+        90,
+        90
+      ],
+      "line_counts": [
+        94,
+        15,
+        75,
+        125,
+        93
+      ]
+    },
+    {
+      "group": "basic",
+      "inputs": [
+        {
+          "path": "examples/images/basic/印刷体.jpg",
+          "sha256": "c94f54f38f41c8b734101a15399ea27583d95dd047ad7a037f47698d27f49674"
+        },
+        {
+          "path": "examples/images/basic/手写体.jpg",
+          "sha256": "9b6cbfcbf5b3edbdd11d6de74e7c76864a13dd7352cbfcead5aa89aff137d9c8"
+        },
+        {
+          "path": "examples/images/basic/有函数图表.jpg",
+          "sha256": "29a1106d4e41725a744874af2305c577168e5e2520eadcbf2bae4ae4ec669931"
+        },
+        {
+          "path": "examples/images/basic/混合体.jpg",
+          "sha256": "7ac0fe8d8f471013a9c2f8ed8d90c861647a1f78d289da7c6cbe415a6e61b9fc"
+        }
+      ]
+    }
+  ],
+  "inspect_keys": [
+    "collection_count",
+    "command",
+    "pages",
+    "project",
+    "schema_version",
+    "warnings"
+  ],
+  "inspect_page_keys": [
+    "blocks",
+    "figure_assets",
+    "figure_regions",
+    "height",
+    "input_scan_area",
+    "layout",
+    "lines",
+    "name",
+    "objects",
+    "ocr_seconds",
+    "orientation",
+    "page_id",
+    "quality",
+    "scan_area",
+    "structure_review",
+    "text_counts",
+    "width"
+  ]
+}
