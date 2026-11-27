@@ -16,9 +16,11 @@ IMAGE_FILES = [("图片", "*.png *.jpg *.jpeg *.bmp *.gif *.tif *.tiff")]
 
 
 class DocumentWindow:
-    def __init__(self, root, title, *, host=None, resource=None, maximized=False, switch_layout=None):
+    def __init__(self, root, title, *, host=None, resource=None, maximized=False, switch_layout=None,
+                 protects_source=None):
         self.host = host
         self.resource = resource
+        self.protects_source = protects_source
         if host is None:
             self.window = tk.Toplevel(root)
             self.window.title(title)
@@ -65,6 +67,9 @@ class DocumentWindow:
             initialdir=str(directory), initialfile=f"{name}_编辑{suffix}",
             filetypes=[("Word 文档" if suffix == ".docx" else "PDF 文档", "*" + suffix)],
         )
+        if path and self.protects_source and self.protects_source(Path(path)):
+            messagebox.showerror("无法保存", "请选择一个与导入原件不同的文件名。", parent=self.dialog_parent)
+            return False
         if path and self.guard("保存失败", lambda: editor.save(Path(path))):
             self.dirty = False
             self.status.set(f"已保存 · {Path(path).name}")

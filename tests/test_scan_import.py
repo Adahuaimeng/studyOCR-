@@ -54,7 +54,10 @@ class ScanImportTest(unittest.TestCase):
             self.assertEqual(pending_indices(draft), [0, 1])
             saved = root / "scan.ocrproj"
             write_draft(draft, saved)
-            mapped = source_document([page.photo_sheet() for page in read_draft(saved).pages])["pages"]
+            reopened = read_draft(saved)
+            self.assertTrue(reopened.protects_source(source))
+            self.assertFalse(reopened.protects_source(root / "same-name-in-another-folder" / source.name))
+            mapped = source_document([page.photo_sheet() for page in reopened.pages])["pages"]
             self.assertEqual([page["pdf_origin"]["page"] for page in mapped], [1, 3])
             limited = read_pdf_pages(source, page_limit=2, pixel_limit=30_000_000)
             self.assertEqual([page.pdf_origin.page for page in limited.pages], [1, 2])

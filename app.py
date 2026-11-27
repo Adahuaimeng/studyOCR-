@@ -32,7 +32,7 @@ from table_review_ui import TableReviewDialog
 from study import (
     BlockFormat, Extraction, MAX_PAGES, MAX_PIXELS, StructuredBlock, StudyDraft, StudyPage,
     apply_scan, collect_selection, expand_review_scope, image_key, read_draft, rotate_page,
-    set_reviewed_lines, set_split_enabled, split_group, split_page, write_draft,
+    set_reviewed_lines, set_split_enabled, source_path_key, split_group, split_page, write_draft,
 )
 from workspace_ui import (Command, ShortcutBar, ShortcutDialog, load_preferences, load_shortcuts,
                           save_settings, save_shortcuts, settings_path)
@@ -323,7 +323,6 @@ class Application:
         self.capture_count = 0
         self.draft = StudyDraft()
         self.draft_path = None
-        self.source_paths = set()
         self.image_keys = set()
         self.review_history = {}
         self.batch = None
@@ -816,8 +815,7 @@ class Application:
                                          parent=self.root)
         if not picked:
             return
-        count, skipped = self.import_folder(Path(picked))
-        self.status.set(f"已追加 {count} 张图片 · 跳过 {skipped} 张")
+        self.import_folder(Path(picked))
 
     def choose_scan_pdf(self):
         if self.busy:
@@ -862,7 +860,6 @@ class Application:
                 page.duplicate = key in self.image_keys
                 self.image_keys.add(key)
             self.draft.pages.extend(result.pages)
-            self.source_paths.add(path.resolve())
             self.mark_dirty()
             self.display_page(first)
         self.update_buttons()
@@ -872,21 +869,25 @@ class Application:
             self.show_scan_pdf_errors(summary, result)
 
     def show_scan_pdf_errors(self, summary, result):
+        notes = [f"第 {page} 页 · {reason}" for page, reason in result.errors]
+        if result.unprocessed_from is not None:
+            notes.append(f"第 {result.unprocessed_from}–{result.total} 页未处理。"
+                         "可另建工作稿并导入包含这些页的 PDF。")
+        self.show_import_details("PDF 导入结果", summary, notes)
+
+    def show_import_details(self, title, summary, notes):
         window = tk.Toplevel(self.root)
-        window.title("PDF 导入结果")
+        window.title(title)
         ttk.Label(window, text=summary, padding=8).pack(anchor="w")
         details = ScrolledText(window, width=68, height=14, wrap="word")
         details.pack(fill="both", expand=True, padx=8, pady=8)
-        for page, reason in result.errors:
-            details.insert("end", f"第 {page} 页 · {reason}\n")
-        if result.unprocessed_from is not None:
-            details.insert("end", f"第 {result.unprocessed_from}–{result.total} 页未处理。"
-                                  "可另建工作稿并导入包含这些页的 PDF。")
+        details.insert("end", "\n".join(notes))
         details.configure(state="disabled")
         ttk.Button(window, text="关闭", command=window.destroy).pack(pady=(0, 8))
 
     def import_folder(self, folder):
-        count = skipped = 0
+        count = 0
+        notes = []
         decision = None
         try:
             paths = folder_images(folder)
@@ -896,8 +897,8 @@ class Application:
         for path in paths:
             try:
                 image = open_image(path)
-            except (OSError, ValueError, Image.DecompressionBombError):
-                skipped += 1
+            except (OSError, ValueError, Image.DecompressionBombError) as error:
+                notes.append(f"{path.name} · 无法读取 · {error}")
                 continue
             key = image_key(image)
             duplicate = key in self.image_keys
@@ -906,15 +907,19 @@ class Application:
                                                "是否保留本次导入的所有重复页，并标记供校对？",
                                                parent=self.root)
             if duplicate and not decision:
-                skipped += 1
+                notes.append(f"{path.name} · 已按选择跳过重复页")
             elif self.add_page_image(path.name, image, path, activate=False, notify=False, key=key,
                                      duplicate=duplicate):
                 count += 1
             else:
-                skipped += 1
+                notes.append(f"{path.name} · 工作稿已达页数或像素上限")
         if count:
             self.display_page(len(self.draft.pages) - count)
-        return count, skipped
+        summary = f"已追加 {count} / {len(paths)} 张图片 · 跳过 {len(notes)} 张"
+        self.status.set(summary)
+        if notes:
+            self.show_import_details("图片导入结果", summary, notes)
+        return count, len(notes)
 
     def load_image(self, path):
         try:
@@ -938,12 +943,11 @@ class Application:
                 messagebox.showerror("工作稿已满", "请保存当前工作稿，再用单独的工作稿导入这张图片。",
                                      parent=self.root)
             return False
-        if source_path is not None:
-            self.source_paths.add(source_path.resolve())
+        source = source_path_key(source_path) if source_path is not None else ""
         key = key or image_key(image)
         duplicate = key in self.image_keys if duplicate is None else duplicate
         self.image_keys.add(key)
-        self.draft.pages.append(StudyPage(name, image, duplicate=duplicate))
+        self.draft.pages.append(StudyPage(name, image, duplicate=duplicate, input_path_key=source))
         self.mark_dirty()
         if activate or len(self.draft.pages) == 1:
             self.display_page(len(self.draft.pages) - 1)
@@ -1057,7 +1061,8 @@ class Application:
         editor = None
         try:
             editor = factory(self.root, *arguments, host=host, resource=resource, maximized=maximized,
-                             switch_layout=self.switch_editor_layout)
+                             switch_layout=self.switch_editor_layout,
+                             protects_source=transfer.protects_source if transfer else self.draft.protects_source)
             if transfer:
                 editor.refresh(transfer.handoff())
                 editor.dirty = transfer.dirty
@@ -2035,6 +2040,8 @@ class Application:
         self.use_lines(lines)
 
     def edit_selected(self):
+        if self.busy:
+            return
         selected = self.results.selection()
         if len(selected) != 1:
             return
@@ -2282,7 +2289,6 @@ class Application:
         self.phone_photo_button.pack_forget()
         if self.phone_window and self.phone_window.window.winfo_exists():
             self.phone_window.clear_receipt()
-        self.source_paths.clear()
         self.dirty = False
         self.update_draft_label()
         self.display_page(candidate.active_index)
@@ -2484,7 +2490,7 @@ class Application:
     def save_file(self, path, action, *, draft=False):
         target = Path(path)
         resolved = target.resolve()
-        if resolved in self.source_paths or (resolved == self.draft_path and not draft):
+        if self.draft.protects_source(resolved) or (resolved == self.draft_path and not draft):
             messagebox.showerror("无法保存", "请为导出文件选择新的文件名。", parent=self.root)
             return False
         self.root.configure(cursor="watch")

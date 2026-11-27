@@ -7,7 +7,7 @@ from uuid import uuid4
 
 import pypdfium2 as pdfium
 
-from study import MAX_PAGES, PdfOrigin, StudyPage
+from study import MAX_PAGES, PdfOrigin, StudyPage, source_path_key
 
 
 @dataclass(frozen=True)
@@ -24,6 +24,7 @@ def render_scan(page, scale):
 
 
 def read_pdf_pages(path, *, page_limit, pixel_limit):
+    key = source_path_key(path)
     with pdfium.PdfDocument(path) as document:
         total = len(document)
         document_id = uuid4().hex
@@ -48,5 +49,5 @@ def read_pdf_pages(path, *, page_limit, pixel_limit):
                 continue
             pixel_limit -= pixels
             origin = PdfOrigin(path.name, index + 1, total, 72 * scale, document_id)
-            pages.append(StudyPage(f"{path.stem} · 第 {index + 1} 页", image, pdf_origin=origin))
+            pages.append(StudyPage(f"{path.stem} · 第 {index + 1} 页", image, pdf_origin=origin, input_path_key=key))
     return PdfImport(total, tuple(pages), tuple(errors), MAX_PAGES + 1 if total > MAX_PAGES else None)

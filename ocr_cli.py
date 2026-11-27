@@ -24,7 +24,7 @@ from ocr_quality import ROTATIONS, quality_result, recognize_page
 from page_structure import text_blocks
 from reconstruction import reconstruction_queue, validate_confirmation
 from study import (BlockFormat, Extraction, MAX_PAGES, MAX_PIXELS, StructuredBlock, StudyDraft,
-                   StudyPage, apply_scan, read_draft, rotate_page, set_reviewed_lines, write_draft)
+                   StudyPage, apply_scan, read_draft, rotate_page, set_reviewed_lines, source_path_key, write_draft)
 
 
 SCHEMA_VERSION = 1
@@ -224,7 +224,7 @@ def recognize(args):
             print(f"OCR {number}/{len(paths)} · {path.name}", file=sys.stderr)
         image = open_image(path, max_pixels=MAX_PIXELS - pixels)
         pixels += image.width * image.height
-        page = StudyPage(path.name, image)
+        page = StudyPage(path.name, image, input_path_key=source_path_key(path))
         area = Rect(*args.region) if args.region else None
         if area and area.intersection(page.bounds) != area:
             raise ValueError("选区必须是转正后图片内宽高均大于零的矩形。")

@@ -4,6 +4,7 @@ from dataclasses import asdict, dataclass, field, replace
 from enum import StrEnum
 from hashlib import sha256
 import json
+from os.path import normcase
 from uuid import uuid4
 from zipfile import ZIP_DEFLATED, BadZipFile, ZipFile
 
@@ -92,6 +93,7 @@ class StudyPage:
     preprocessing: Preprocessing = field(default_factory=Preprocessing)
     split_origin: SplitOrigin | None = None
     split_enabled: bool = False
+    input_path_key: str = ""
 
     @property
     def bounds(self) -> Rect:
@@ -161,6 +163,10 @@ class StudyDraft:
     selections: list[Selection] = field(default_factory=list)
     active_index: int = 0
     export_order: tuple[str, ...] = ()
+
+    def protects_source(self, path):
+        key = source_path_key(path)
+        return any(page.input_path_key == key for page in self.pages)
 
     def can_add(self, image):
         loaded_pixels = sum(page.image.width * page.image.height for page in self.pages)
@@ -236,7 +242,8 @@ def split_page(draft, page, *, vertical, cut):
 def split_child(parent, area, index, label):
     image = area.crop(parent.image)
     origin = SplitOrigin(parent.id, area, parent.image.size, parent.rotation, index)
-    page = StudyPage(f"{parent.name} · {label}", image, pdf_origin=parent.pdf_origin, split_origin=origin)
+    page = StudyPage(f"{parent.name} · {label}", image, pdf_origin=parent.pdf_origin, split_origin=origin,
+                     input_path_key=parent.input_path_key)
 
     def local_regions(regions):
         return tuple(overlap.relative_to(area) for box in regions if (overlap := area.intersection(box)) is not None)
@@ -432,6 +439,11 @@ def image_key(image):
     return image.mode, image.size, sha256(image.tobytes()).digest()
 
 
+def source_path_key(path):
+    # Compare on reopen without putting an absolute local path in the work draft.
+    return sha256(normcase(str(path.resolve())).encode("utf-8")).hexdigest()
+
+
 def scan_data(scan):
     value = {"area": _rect(scan.area), "lines": [_line(line) for line in scan.lines], "seconds": scan.seconds}
     value.update(line_metadata(scan.lines))
@@ -480,6 +492,8 @@ def write_draft(draft, path):
                                             **line_metadata(page.inactive_reviews)}
             if page.pdf_origin is not None:
                 item["pdf_origin"] = asdict(page.pdf_origin)
+            if page.input_path_key:
+                item["input_path_key"] = page.input_path_key
             if page.preprocessing.enabled:
                 item["preprocessing"] = {"angle": page.preprocessing.angle, "shadow": page.preprocessing.shadow,
                                          "crop": _rect(page.preprocessing.crop) if page.preprocessing.crop else None}
@@ -625,6 +639,10 @@ def read_draft(path):
                             raise ValueError("工作稿图片总像素过大")
                         image = image_file.convert("RGB")
                 page = StudyPage(str(item["name"]), image, str(item["id"]))
+                key = item.get("input_path_key", "")
+                if not isinstance(key, str) or key and (len(key) != 64 or any(c not in "0123456789abcdef" for c in key)):
+                    raise ValueError("工作稿中的原件来源标识无效。")
+                page.input_path_key = key
                 if "pdf_origin" in item:
                     page.pdf_origin = PdfOrigin(**item["pdf_origin"])
                 page.split_enabled = item.get("split_enabled") is True
