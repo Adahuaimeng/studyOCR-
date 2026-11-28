@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+from datetime import datetime
 from enum import StrEnum
 from functools import cached_property
 from hashlib import file_digest
@@ -94,15 +95,36 @@ class Scan:
         return detect_illustrations(self.image, self.lines)
 
 
+def exif_capture_time(source):
+    try:
+        exif = source.getexif()
+        nested = exif.get_ifd(34665) if 34665 in exif else {}
+        value = nested.get(36867) or exif.get(36867)
+        if not isinstance(value, str):
+            return ""
+        date = datetime.strptime(value.strip("\x00 "), "%Y:%m:%d %H:%M:%S")
+        fraction = nested.get(37521) or exif.get(37521)
+        if isinstance(fraction, str) and fraction.isascii() and fraction.isdigit():
+            date = date.replace(microsecond=int(fraction[:6].ljust(6, "0")))
+        offset = nested.get(36881) or exif.get(36881)
+        return datetime.fromisoformat(date.isoformat() + offset).isoformat() if isinstance(offset, str) else date.isoformat()
+    except (OSError, TypeError, ValueError, SyntaxError, OverflowError):
+        return ""
+
+
 def open_image(path: Path | BinaryIO, *, max_pixels: int | None = None) -> Image.Image:
     with Image.open(path) as source:
         if max_pixels is not None and source.width * source.height > max_pixels:
             raise ValueError("图片像素超过接收上限")
+        captured = exif_capture_time(source)
         image = ImageOps.exif_transpose(source).convert("RGBA")
     # Use white for transparent areas in the preview and both export formats.
     background = Image.new("RGBA", image.size, "white")
     background.alpha_composite(image)
-    return background.convert("RGB")
+    result = background.convert("RGB")
+    if captured:
+        result.info["capture_at"] = captured
+    return result
 
 
 class LocalOcr:

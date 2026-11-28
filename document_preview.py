@@ -10,11 +10,32 @@ from tempfile import TemporaryDirectory
 from document_source import source_document
 from export_audit import document_assets
 from exports import document_items, export_path, save_docx_sheets, save_pdf_sheets
+from file_publish import publish_files
 from handout import HandoutOptions, sections_for
 from handout_render import save_handout_pdf, save_handout_word
 from layout_check import LayoutReport, check_captions, check_fonts, check_formula_reviews, check_margin_omissions, check_word
 from ocr_core import TextKind
 from study import ExportSheet, Extraction
+
+
+def publish_document_volumes(spec, groups, directory, *, protects_source):
+    by_id = {sheet.source_id: sheet for sheet in spec.sheets}
+    ordered = tuple(key for group in groups for key in group)
+    if (len(groups) < 2 or any(not group for group in groups) or len(set(ordered)) != len(ordered)
+            or set(ordered) != set(by_id)):
+        raise ValueError("分册中的页面需要与选页一致。")
+    outputs = []
+    for number, group in enumerate(groups, 1):
+        title = f"{Path(spec.filename).stem}_第{number:02d}册"
+        target = directory / (title + spec.suffix)
+        if target.exists() or target.is_symlink() or protects_source(target):
+            raise FileExistsError(f"请为分册选择新的输出位置：{target.name}")
+        handout = replace(spec.handout, title=title) if spec.handout else None
+        section = replace(spec, filename=target.name, sheets=tuple(by_id[key] for key in group),
+                          handout=handout, require_all_sources=True).with_content()
+        outputs.append((target, section.write))
+    publish_files(outputs)
+    return tuple(path for path, _ in outputs)
 
 
 @dataclass(frozen=True)

@@ -1,6 +1,7 @@
 """Study pages, saved selections, and the portable working draft format."""
 
 from dataclasses import asdict, dataclass, field, replace
+from datetime import datetime
 from enum import StrEnum
 from hashlib import sha256
 import json
@@ -96,6 +97,11 @@ class StudyPage:
     split_origin: SplitOrigin | None = None
     split_enabled: bool = False
     input_path_key: str = ""
+    capture_at: str = ""
+
+    def __post_init__(self):
+        if not self.capture_at:
+            self.capture_at = self.image.info.get("capture_at", "")
 
     @property
     def bounds(self) -> Rect:
@@ -247,7 +253,7 @@ def split_child(parent, area, index, label):
     image = area.crop(parent.image)
     origin = SplitOrigin(parent.id, area, parent.image.size, parent.rotation, index)
     page = StudyPage(f"{parent.name} · {label}", image, pdf_origin=parent.pdf_origin, split_origin=origin,
-                     input_path_key=parent.input_path_key)
+                     input_path_key=parent.input_path_key, capture_at=parent.capture_at)
 
     def local_regions(regions):
         return tuple(overlap.relative_to(area) for box in regions if (overlap := area.intersection(box)) is not None)
@@ -502,6 +508,8 @@ def write_draft(draft, path):
                 item["pdf_origin"] = asdict(page.pdf_origin)
             if page.input_path_key:
                 item["input_path_key"] = page.input_path_key
+            if page.capture_at:
+                item["capture_at"] = page.capture_at
             if page.preprocessing.enabled:
                 item["preprocessing"] = {"angle": page.preprocessing.angle, "shadow": page.preprocessing.shadow,
                                          "crop": _rect(page.preprocessing.crop) if page.preprocessing.crop else None}
@@ -651,6 +659,11 @@ def read_draft(path):
                 if not isinstance(key, str) or key and (len(key) != 64 or any(c not in "0123456789abcdef" for c in key)):
                     raise ValueError("工作稿中的原件来源标识无效。")
                 page.input_path_key = key
+                captured = item.get("capture_at", "")
+                if not isinstance(captured, str) or len(captured) > 40:
+                    raise ValueError("工作稿中的拍摄时间无效。")
+                if captured:
+                    page.capture_at = datetime.fromisoformat(captured).isoformat()
                 if "pdf_origin" in item:
                     page.pdf_origin = PdfOrigin(**item["pdf_origin"])
                 page.split_enabled = item.get("split_enabled") is True
