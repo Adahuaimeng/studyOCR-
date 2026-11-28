@@ -212,11 +212,14 @@ Agent 可按识别结果修订文字或类别。把以下 JSON 保存为 `修改
 & $ocr bundle .\练习.ocrproj --scope notebook --preset notes --output .\错题本
 & $ocr archive bundle .\论文.ocrarchive --all --preset research --output .\论文笔记
 & $ocr archive bundle .\报告.ocrarchive --page 3 --page 4 --template .\配置.json --output .\报告摘录
+& $ocr archive combine .\报告.ocrarchive --page 4 --page 3 --output .\报告合册.pdf
 ```
 
 输出目录需要使用新名称。可迁移整个文件夹，Markdown、JSON 和裁片引用均可继续使用。`document.json` 的 `schema_version` 为 1，`pages[].blocks` 保持阅读顺序。`source_page` 从 1 起算。`bounds` 对应屏幕显示方向下的整页，`input_bounds` 对应初始输入方向。坐标按左上角起算。归档题注和续表可通过 `target` 与 `continued_from` 查找同一导出里的块。对跨页关联可多选一页，以把被引用的上一页一起导出。
 
 `template.json` 使用 `version` 1，`preset` 可为 `research`、`notes` 或 `report`。可配置 `title` 字符串及 `page_headings`、`source_markers`、`include_running` 布尔值。重跑时沿用相同来源、选页与提取参数，并用 `--template` 读取保存的配置。归档默认使用已保存的结构复核，可用 `--automatic` 返回自动结构导出。
+
+`archive bundle` 和 `archive combine` 按 `--page` 的输入顺序输出，每个原页只可选一次。可搜索合册保留页面图像和原归档的文字层。JSON 的 `continued_from_page` 即使在前一原页未选中时也给出其源页码。
 
 - `source_id` 是工作稿页面 ID，`sheet_name` 可为错题选区名称。`bounds` 是软件当前显示方向下的整页坐标，`input_bounds` 是图片导入并应用初始显示方向后、软件旋转前的坐标。两者均为 `[left, top, right, bottom]` 像素矩形。
 - `block_id` 用于关联同一页上的文字行、原生对象和生成块。文字或类别校对、保存重开、软件旋转以及切换导出预设时，原图范围相同的来源可继续关联。重新识别改变原图区间，或手动拆并改变边界时，新的块可能得到新的 ID。发送修改仍使用最近一次 `inspect` 返回的 `line_id`，已有校对协议继续有效。
