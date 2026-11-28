@@ -16,7 +16,8 @@ from PIL import Image, ImageTk
 from ai_ui import Assistant
 from app_paths import ASSETS, default_file_directory
 from archive_ui import ArchiveBuild, ArchiveView, FILETYPES as ARCHIVE_FILETYPES, open_archive
-from batch_jobs import BatchJournal, folder_images, pending_indices, run_batch
+from batch_jobs import (INPUT_ERRORS, BatchJournal, batch_failure, folder_source, pending_indices, probe_folder,
+                        run_batch)
 from document_preview import DocumentExport, prepare_document, publish_document_volumes
 from export_page_ui import ExportPagesDialog
 from exports import covers, export_path, image_regions, local_blocks, page_layout, sheet_caption_links
@@ -26,7 +27,7 @@ from handout import HandoutOptions, join_lines
 from notebook_ui import NotebookPanel
 from page_structure import ROLE_NAMES, enclosing_bounds, text_blocks
 from ocr_core import LocalOcr, Rect, TextKind, TextLine, open_image
-from ocr_quality import ScanAttempt, quality_result, recognize_page, rotated_bounds
+from ocr_quality import ScanAttempt, recognize_page, rotated_bounds, rotated_image
 from pdf_import import read_pdf_pages
 from preprocess_ui import PreprocessDialog
 from question_ui import QuestionPanel
@@ -414,7 +415,7 @@ class Application:
             ("import_pdf_button", "导入 PDF 为识别页面…", self.choose_scan_pdf),
             ("folder_button", "导入图片文件夹…", self.choose_folder),
             ("batch_button", "继续批量识别", self.start_batch),
-            ("failed_button", "重试失败页", lambda: self.start_batch(failed_only=True)),
+            ("failed_button", "批量失败队列…", self.show_batch_failures),
             ("cancel_batch_button", "停止批量识别", self.stop_batch),
             ("recover_batch_button", "恢复上次批量任务…", self.recover_batch),
             ("organize_button", "一键整理为 A4 讲义", lambda: self.start_batch(organize=True)),
@@ -853,11 +854,17 @@ class Application:
             self.load_image(Path(value))
 
     def choose_folder(self):
+        if self.busy:
+            return
         picked = filedialog.askdirectory(title="导入图片文件夹", initialdir=str(default_file_directory()),
                                          parent=self.root)
         if not picked:
             return
-        self.import_folder(Path(picked))
+        scope = ReviewDialog(self.root, "文件夹范围", [
+            ("scope", "扫描范围", "仅当前文件夹", ("仅当前文件夹", "包含子文件夹")),
+        ]).result
+        if scope:
+            self.import_folder(Path(picked), recursive=scope["scope"] == "包含子文件夹")
 
     def choose_scan_pdf(self):
         if self.busy:
@@ -927,41 +934,101 @@ class Application:
         details.configure(state="disabled")
         ttk.Button(window, text="关闭", command=window.destroy).pack(pady=(0, 8))
 
-    def import_folder(self, folder):
-        count = 0
-        notes = []
-        decision = None
-        try:
-            paths = folder_images(folder)
-        except OSError as error:
-            messagebox.showerror("读取文件夹失败", str(error), parent=self.root)
-            return 0, 0
-        for path in paths:
+    def import_folder(self, folder, *, recursive=False):
+        folder = folder.resolve()
+        known = self.image_keys.copy()
+        self.start_folder_step("正在预检图片和重复项…",
+                               lambda: probe_folder(folder, recursive=recursive, known_keys=known),
+                               lambda items: self.confirm_folder_import(folder, items))
+
+    def start_folder_step(self, status, work, completed):
+        inbox = Queue()
+        self.busy = True
+        self.status.set(status)
+        self.update_buttons()
+
+        def worker():
             try:
-                image = open_image(path)
-            except (OSError, ValueError, Image.DecompressionBombError) as error:
-                notes.append(f"{path.name} · 无法读取 · {error}")
-                continue
-            key = image_key(image)
-            duplicate = key in self.image_keys
-            if duplicate and decision is None:
-                decision = messagebox.askyesno("发现相同图片", f"「{path.name}」与已导入页相同。"
-                                               "是否保留本次导入的所有重复页，并标记供校对？",
-                                               parent=self.root)
-            if duplicate and not decision:
-                notes.append(f"{path.name} · 已按选择跳过重复页")
-            elif self.add_page_image(path.name, image, path, activate=False, notify=False, key=key,
-                                     duplicate=duplicate):
+                inbox.put(work())
+            except Exception as error:
+                inbox.put(error)
+
+        Thread(target=worker, daemon=True).start()
+        self.root.after(80, self.collect_folder_step, inbox, completed)
+
+    def collect_folder_step(self, inbox, completed):
+        try:
+            result = inbox.get_nowait()
+        except Empty:
+            self.root.after(80, self.collect_folder_step, inbox, completed)
+            return
+        self.busy = False
+        self.update_buttons()
+        if isinstance(result, Exception):
+            self.status.set("文件夹读取失败")
+            messagebox.showerror("读取文件夹失败", str(result), parent=self.root)
+        else:
+            completed(result)
+
+    def confirm_folder_import(self, folder, items):
+        errors = [f"{item.relative} · {item.error}" for item in items if item.error]
+        duplicates = [f"{item.relative} · 相同于 {item.duplicate_of}" for item in items if item.duplicate_of]
+        allowed_pages = MAX_PAGES - len(self.draft.pages)
+        allowed_pixels = MAX_PIXELS - sum(page.image.width * page.image.height for page in self.draft.pages)
+        summary = f"共 {len(items)} 张 · 无法读取 {len(errors)} 张 · 重复 {len(duplicates)} 张"
+        self.status.set(summary)
+        if not items or len(errors) == len(items):
+            self.show_import_details("文件夹预检", summary, errors or ["未找到支持的图片。"])
+            return
+        notes = errors + duplicates
+        details = "\n".join(note[:140] for note in notes[:6])
+        if len(notes) > 6:
+            details += f"\n另有 {len(notes) - 6} 项，导入后可查看。"
+        form = ReviewDialog(self.root, "确认文件夹导入", [
+            ("duplicates", "重复图片", "跳过相同图片", ("跳过相同图片", "保留并标记")),
+        ], hint=f"{summary}\n工作稿最多可再加 {allowed_pages} 页，剩余 {allowed_pixels:,} 像素。\n{details}").result
+        if not form:
+            return
+        keep = form["duplicates"] == "保留并标记"
+
+        def read_pages():
+            loaded = []
+            report = []
+            pixels = 0
+            for item in items:
+                if item.error or (item.duplicate_of and not keep):
+                    continue
+                width, height = item.key[1]
+                if len(loaded) >= allowed_pages or pixels + width * height > allowed_pixels:
+                    report.append(f"{item.relative} · 工作稿已达页数或像素上限")
+                    continue
+                try:
+                    path = folder_source(folder, item.relative)
+                    image = open_image(path, max_pixels=allowed_pixels - pixels)
+                    if image_key(image) != item.key:
+                        raise ValueError("图片在预检后发生变化，请重新预检")
+                except INPUT_ERRORS as error:
+                    report.append(f"{item.relative} · {error}")
+                    continue
+                loaded.append((item, path, image))
+                pixels += width * height
+            return loaded, notes + report
+
+        self.start_folder_step("正在导入已选图片…", read_pages,
+                               lambda result: self.finish_folder_import(len(items), result))
+
+    def finish_folder_import(self, total, result):
+        loaded, notes = result
+        count = 0
+        for item, path, image in loaded:
+            if self.add_page_image(item.relative, image, path, activate=False, notify=False, key=item.key):
                 count += 1
-            else:
-                notes.append(f"{path.name} · 工作稿已达页数或像素上限")
         if count:
             self.display_page(len(self.draft.pages) - count)
-        summary = f"已追加 {count} / {len(paths)} 张图片 · 跳过 {len(notes)} 张"
+        summary = f"已追加 {count} / {total} 张图片 · 跳过 {total - count} 张"
         self.status.set(summary)
         if notes:
             self.show_import_details("图片导入结果", summary, notes)
-        return count, len(notes)
 
     def load_image(self, path):
         try:
@@ -1782,7 +1849,7 @@ class Application:
                     apply_scan(page, result.scan)
                     page.quality = result.quality
                 else:
-                    page.quality = quality_result("error")
+                    page.quality = batch_failure(error)
                     batch.errors.append(f"{page.name} · {error}")
                 batch.done += 1
                 self.mark_dirty()
@@ -1828,14 +1895,63 @@ class Application:
         journal = choices[form["job"]]
         try:
             draft = journal.recover()
+            mode = journal.recognition_mode()
         except (OSError, ValueError, KeyError) as error:
             messagebox.showerror("恢复失败", str(error), parent=self.root)
             return
         if not self.discard_or_save():
             return
         self.load_workspace(draft, None, journal if journal.base.is_file() else None)
+        if mode in ("mixed", "handwriting", "printed"):
+            labels = dict(zip(("mixed", "printed", "handwriting"), MODES, strict=True))
+            self.mode.set(labels[mode])
         self.mark_dirty()
-        self.status.set(f"已恢复 {len(draft.pages)} 页 · 待处理 {len(pending_indices(draft))} 页")
+        failed = len(pending_indices(draft, failed_only=True))
+        self.status.set(f"已恢复 {len(draft.pages)} 页 · 待处理 {len(pending_indices(draft))} 页 · 失败 {failed} 页")
+
+    def show_batch_failures(self):
+        if self.busy:
+            return
+        failed = pending_indices(self.draft, failed_only=True)
+        if not failed:
+            return
+        window = tk.Toplevel(self.root)
+        window.title(f"批量失败队列 · {len(failed)} 页")
+        window.transient(self.root)
+        frame = ttk.Frame(window, padding=10)
+        frame.pack(fill="both", expand=True)
+        table = ttk.Treeview(frame, columns=("page", "reason"), show="headings", selectmode="extended")
+        table.heading("page", text="页面")
+        table.heading("reason", text="失败原因")
+        table.column("page", width=220)
+        table.column("reason", width=430)
+        scrollbar = ttk.Scrollbar(frame, orient="vertical", command=table.yview)
+        table.configure(yscrollcommand=scrollbar.set)
+        scrollbar.pack(side="right", fill="y")
+        table.pack(side="left", fill="both", expand=True)
+        for index in failed:
+            page = self.draft.pages[index]
+            reason = page.quality.get("error_detail") or page.quality["reason"]
+            table.insert("", "end", iid=page.id, values=(f"{index + 1}. {page.name}", reason))
+
+        def show_reason(_event):
+            if table.focus():
+                name, reason = table.item(table.focus(), "values")
+                messagebox.showinfo(name, reason, parent=window)
+
+        def retry(ids):
+            if ids:
+                window.destroy()
+                self.start_batch(page_ids=list(ids))
+
+        actions = ttk.Frame(window, padding=(10, 0, 10, 10))
+        actions.pack(fill="x")
+        ttk.Button(actions, text="重试所选", command=lambda: retry(table.selection())).pack(side="left")
+        ttk.Button(actions, text="重试全部", command=lambda: retry(table.get_children())).pack(side="left", padx=6)
+        ttk.Button(actions, text="关闭", command=window.destroy).pack(side="right")
+        table.bind("<Double-1>", show_reason)
+        window.bind("<Escape>", lambda _event: window.destroy())
+        window.grab_set()
 
     def release_journal(self, journal):
         try:
@@ -1867,7 +1983,7 @@ class Application:
                 self.refresh_page_choices()
                 self.show_result()
         else:
-            page.quality = quality_result("error")
+            page.quality = batch_failure(result)
             self.mark_dirty()
             self.refresh_page_choices()
             self.show_result()
@@ -2039,6 +2155,7 @@ class Application:
             self.mark_dirty()
             self.show_result()
             self.status.set("已撤销本页最近一次校对")
+            self.checkpoint_text_review()
 
     def use_lines(self, lines, *, remember=True):
         if remember:
@@ -2046,6 +2163,15 @@ class Application:
         set_reviewed_lines(self.page, lines)
         self.mark_dirty()
         self.show_result()
+        self.checkpoint_text_review()
+
+    def checkpoint_text_review(self):
+        if self.batch_journal is not None:
+            try:
+                self.batch_journal.record_review(self.page)
+            except (OSError, ValueError) as error:
+                messagebox.showwarning("无法写入批量恢复记录",
+                                       f"请保存工作稿以保留本次校对。\n{error}", parent=self.root)
 
     def selected_line_indices(self):
         return [int(key.split(":")[1]) for key in self.results.selection() if key.startswith("line:")]
@@ -2397,7 +2523,7 @@ class Application:
             self.target.set(CUSTOM_PAGES)
         elif self.target.get() == CUSTOM_PAGES:
             self.target.set(CURRENT)
-        self.image_keys = {image_key(page.image) for page in candidate.pages}
+        self.image_keys = {image_key(rotated_image(page.image, (-page.rotation) % 360)) for page in candidate.pages}
         self.review_history.clear()
         self.ai.receipt = None
         self.phone_page = None
