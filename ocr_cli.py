@@ -36,6 +36,7 @@ from reconstruction import reconstruction_queue, validate_confirmation
 from study import (BlockFormat, Extraction, MAX_PAGES, MAX_PIXELS, StructuredBlock, StudyDraft,
                    StudyPage, apply_scan, read_draft, rotate_page, set_reviewed_lines, source_path_key, write_draft)
 from structured_export import TEMPLATES, default_template, export_archive_bundle, export_project_bundle, read_template
+from structure_ir import validate_ir
 
 
 SCHEMA_VERSION = 1
@@ -503,6 +504,11 @@ def bundle_template(args, default):
     return read_template(args.template) if args.template else default_template(args.preset or default)
 
 
+def validate_ir_command(args):
+    return {"schema_version": SCHEMA_VERSION, "command": "validate-ir",
+            **validate_ir(args.document, check_assets=not args.json_only)}
+
+
 def project_bundle_command(args):
     draft = read_project(args.project)
     result = export_project_bundle(args.output, bundle_template(args, "notes"), draft, scope=args.scope,
@@ -621,6 +627,10 @@ def archive_command(args):
 def build_parser():
     parser = ArgumentParser(description="本地 OCR 与文档交接工具")
     commands = parser.add_subparsers(dest="action", required=True)
+    ir = commands.add_parser("validate-ir", help="校验结构交换 JSON 与相对路径裁片")
+    ir.add_argument("document", type=Path)
+    ir.add_argument("--json-only", action="store_true", help="校验数据和路径格式，跳过读取 PNG")
+    ir.set_defaults(run=validate_ir_command)
     order = commands.add_parser("page-order", help="检查工作稿的页序建议和线索冲突")
     order.add_argument("project", type=Path)
     order.set_defaults(run=page_order_command)
@@ -760,7 +770,7 @@ def main(argv=None):
               file=sys.stderr)
         return 1
     sys.stdout.write(output)
-    return 0
+    return int(args.action == "validate-ir" and not result["valid"])
 
 
 if __name__ == "__main__":

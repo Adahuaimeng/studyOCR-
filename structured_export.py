@@ -1,5 +1,6 @@
 """Portable Markdown and JSON built from the same ordered source blocks."""
 
+from collections import Counter
 from dataclasses import asdict, dataclass
 import json
 from itertools import groupby
@@ -16,6 +17,8 @@ from document_source import SourcePage, coordinates
 from formula_export import latex_markup
 from handout import sections_for
 from question_regions import QuestionRole
+from structure_ir import FORMAT, VERSION
+from study import reviewed_line
 from study_notebook import EntryMode
 from structured import cell_crop_bounds, cell_fragments, table_data
 
@@ -138,6 +141,14 @@ def project_document(root, sheets, mode, auto_figures, source_numbers, template)
                         info["caption_sources"].append({"text": value, **position(line.bounds)})
             if item.inlines:
                 info["fragments"] = fragments(item.inlines, position)
+                ids = dict.fromkeys(i for piece in item.inlines for i in piece.line_indices)
+                info["evidence"] = [{"text": line.original_text if line.original_text is not None else line.text,
+                                     "current_text": line.text, "state": "confirmed" if reviewed_line(line) else "recognized",
+                                     **position(line.bounds)}
+                                    for i in ids for line in (sheet.scan.lines[i],)]
+            info["state"] = ("confirmed" if item.manual_role or item.review_order is not None
+                             or role in ("formula", "inline", "table") else
+                             "recognized" if role == "body" else "candidate")
             if role == "heading":
                 info["level"] = 1
             if role == "table":
@@ -155,6 +166,12 @@ def project_document(root, sheets, mode, auto_figures, source_numbers, template)
                             **position(line.bounds)}
                     (leading if line.bounds.center_y < sheet.scan.image.height / 2 else trailing).append(item)
             blocks = leading + blocks + trailing
+        occurrences = Counter()
+        for item in blocks:
+            key = tuple(item["input_bounds"]) if item["input_bounds"] is not None else (
+                "authored", *page.position(area)["input_bounds"])
+            item["source_block_id"] = page.region_id("source", key, occurrences[key])
+            occurrences[key] += 1
         metadata = {"number": number, "source_page": sheet.pdf_origin.page if sheet.pdf_origin else
                     source_numbers.get(sheet.source_id, number), "source_name": page.name,
                     "source_id": page.page_id, "source_size": [page.extent.width, page.extent.height],
@@ -186,7 +203,8 @@ def archive_document(root, source, data, pages, reviews, template):
                       and not re.search(r"[\u3400-\u9fff]", item.text)):
                     kind = "formula_review"
             record = {"id": item.id, "kind": kind, "text": item.text,
-                      "bounds": bounds, "input_bounds": bounds, "column": item.column}
+                      "bounds": bounds, "input_bounds": bounds, "column": item.column, "source_block_id": item.id,
+                      "state": "recognized" if kind in ("body", "running", "list_item") else "candidate"}
             for key in ("level", "target", "continued_from", "label"):
                 if value := getattr(item, key):
                     record[key] = value
@@ -213,6 +231,7 @@ def notebook_document(root, draft):
             source_page = source.pdf_origin.page if source.pdf_origin else source_number
             page = SourcePage(source.id, source.name, source.bounds, source.rotation)
             blocks = []
+            occurrences = Counter()
             if group == 0:
                 blocks.append({"id": f"n{number}-heading", "kind": "heading", "level": 1, "text": entry.title,
                                "bounds": None, "input_bounds": None})
@@ -223,11 +242,18 @@ def notebook_document(root, draft):
                 box = part.display_bounds(source)
                 position = page.position(box)
                 item = {"id": f"n{number}-r{index}", "kind": "reference", "text": "", "role": part.role.value,
-                        "source_page": source_page, **position}
+                        "source_page": source_page, "source_block_id": page.region_id(
+                            "source", [entry.id, part.role.value, position["input_bounds"]],
+                            occurrences[(part.role, part.bounds)]), **position}
+                occurrences[(part.role, part.bounds)] += 1
                 if entry.mode == EntryMode.IMAGE or (entry.mode == EntryMode.TRANSCRIPT and part.role == QuestionRole.FIGURE):
                     item["kind"] = "figure"
                     item["asset"] = asset(root, number, f"n{index}", source.image, box, position)
                 blocks.append(item)
+            for item in blocks:
+                item["state"] = "confirmed"
+                if "source_block_id" not in item:
+                    item["source_block_id"] = page.region_id("source", [entry.id, item["kind"]])
             yield {"number": number, "source_page": source_page,
                    "source_name": source.name, "source_id": source.id, "source_size": list(source.image.size),
                    "rotation": source.rotation, "blocks": blocks,
@@ -347,7 +373,7 @@ def publish_bundle(target, template, title, source, page_builder):
         pages = list(page_builder(pending))
         if not pages or not any(page["blocks"] for page in pages):
             raise ValueError("所选范围没有可导出的结构内容")
-        data = {"schema_version": 1, "title": template.title.strip() or title,
+        data = {"format": FORMAT, "schema_version": VERSION, "title": template.title.strip() or title,
                 "source": source, "template": template.preset, "pages": pages}
         (pending / "document.md").write_text(markdown(data, template), encoding="utf-8", newline="\n")
         save_json(pending / "document.json", data)

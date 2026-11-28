@@ -10,6 +10,7 @@ from reportlab.pdfgen.canvas import Canvas
 from document_archive import build_archive, combine_archive_pdf
 from ocr_core import Rect, Scan, TextKind, TextLine
 from question_regions import QuestionPart, QuestionRole
+from structure_ir import validate_ir
 from structured_export import default_template, export_archive_bundle, export_project_bundle, read_template
 from study import BlockFormat, Extraction, StructuredBlock, StudyDraft, StudyPage
 from study_notebook import EntryKind, EntryMode, NotebookEntry
@@ -43,6 +44,7 @@ class StructuredExportTest(TestCase):
             self.assertEqual(result["assets"], 2)
             moved = (root / "bundle").rename(root / "moved")
             data = json.loads((moved / "document.json").read_text(encoding="utf-8"))
+            self.assertTrue(validate_ir(moved / "document.json")["valid"])
             self.assertEqual([page["source_page"] for page in data["pages"]], [2, 1])
             md = (moved / "document.md").read_text(encoding="utf-8")
             self.assertLess(md.index("已确认数学公式"), md.index("复习清单"))
@@ -63,6 +65,13 @@ class StructuredExportTest(TestCase):
             for path in moved.rglob("*"):
                 if path.is_file():
                     self.assertEqual(path.read_bytes(), (rerun / path.relative_to(moved)).read_bytes())
+            draft.export_order = (first.id, second.id)
+            reordered = root / "reordered"
+            self.export_project(reordered, draft)
+            new = json.loads((reordered / "document.json").read_text(encoding="utf-8"))
+            self.assertEqual([p["source_page"] for p in new["pages"]], [1, 2])
+            ids = {p["source_id"]: [b["source_block_id"] for b in p["blocks"]] for p in data["pages"]}
+            self.assertEqual(ids, {p["source_id"]: [b["source_block_id"] for b in p["blocks"]] for p in new["pages"]})
             with self.assertRaises(FileExistsError):
                 self.export_project(moved, draft)
 
