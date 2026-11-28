@@ -2,6 +2,7 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime
 import json
 from math import ceil, floor
+import os
 from pathlib import Path
 from queue import Empty, Queue
 from shutil import copyfile
@@ -22,6 +23,7 @@ from document_preview import DocumentExport, prepare_document, publish_document_
 from export_page_ui import ExportPagesDialog
 from exports import covers, export_path, image_regions, local_blocks, page_layout, sheet_caption_links
 from file_publish import publish_files
+from folder_watch import FolderWatch
 from formula_export import confirmed_formulas, latex_source
 from handout import HandoutOptions, join_lines
 from notebook_ui import NotebookPanel
@@ -338,6 +340,10 @@ class Application:
         self.camera_window = None
         self.phone_window = None
         self.phone_page = None
+        self.folder_watch = None
+        self.watch_timer = None
+        self.watch_inbox = None
+        self.watch_status = tk.StringVar()
         self.capture_count = 0
         self.draft = StudyDraft()
         self.draft_path = None
@@ -414,6 +420,9 @@ class Application:
             ("open_button", "导入图片", self.choose_images),
             ("import_pdf_button", "导入 PDF 为识别页面…", self.choose_scan_pdf),
             ("folder_button", "导入图片文件夹…", self.choose_folder),
+            ("watch_button", "开始监听文件夹…", self.choose_watch_folder),
+            ("stop_watch_button", "停止监听文件夹", self.stop_folder_watch),
+            ("scanner_button", "从扫描仪获取…", self.open_scanner),
             ("batch_button", "继续批量识别", self.start_batch),
             ("failed_button", "批量失败队列…", self.show_batch_failures),
             ("cancel_batch_button", "停止批量识别", self.stop_batch),
@@ -594,6 +603,7 @@ class Application:
         footer = ttk.Frame(shell, padding=(0, 6, 0, 0))
         footer.pack(side="bottom", fill="x")
         ttk.Label(footer, textvariable=self.status).pack(side="left")
+        ttk.Label(footer, textvariable=self.watch_status).pack(side="right", padx=8)
         self.draft_label = ttk.Label(footer, foreground="#526276")
         self.draft_label.pack(side="right")
         self.update_draft_label()
@@ -700,7 +710,8 @@ class Application:
         for label, menu in zip(("文件", "编辑", "视图", "帮助"),
                                (file_menu, edit_menu, view_menu, help_menu), strict=True):
             bar.add_cascade(label=label, menu=menu)
-        for button in (self.open_button, self.import_pdf_button, self.folder_button, self.camera_button, self.phone_button):
+        for button in (self.open_button, self.import_pdf_button, self.folder_button, self.watch_button,
+                       self.stop_watch_button, self.camera_button, self.phone_button, self.scanner_button):
             self.add_menu_button(file_menu, button)
         file_menu.add_separator()
         for button in (self.open_draft_button, self.save_draft_button, self.word_button, self.pdf_button):
@@ -866,6 +877,86 @@ class Application:
         if scope:
             self.import_folder(Path(picked), recursive=scope["scope"] == "包含子文件夹")
 
+    def choose_watch_folder(self):
+        if self.busy or self.folder_watch is not None:
+            return
+        picked = filedialog.askdirectory(title="选择要监听的文件夹", initialdir=str(default_file_directory()),
+                                         parent=self.root)
+        if not picked:
+            return
+        scope = ReviewDialog(self.root, "开始监听文件夹", [
+            ("scope", "监听范围", "仅当前文件夹", ("仅当前文件夹", "包含子文件夹")),
+        ], hint="只导入启动后新增或修改的图片。相同图片会跳过，识别仍由你启动。").result
+        if scope:
+            self.start_folder_watch(Path(picked), recursive=scope["scope"] == "包含子文件夹")
+
+    def start_folder_watch(self, folder, *, recursive=False):
+        self.folder_watch = FolderWatch(folder, recursive=recursive)
+        self.watch_status.set("正在启动监听…")
+        self.update_buttons()
+        self.poll_folder_watch()
+
+    def stop_folder_watch(self, *, notify=True):
+        if self.watch_timer is not None:
+            self.root.after_cancel(self.watch_timer)
+            self.watch_timer = None
+        self.folder_watch = self.watch_inbox = None
+        self.watch_status.set("")
+        if notify:
+            self.status.set("已停止文件夹监听")
+            self.update_buttons()
+
+    def poll_folder_watch(self):
+        self.watch_timer = None
+        watch = self.folder_watch
+        if watch is None:
+            return
+        if not (self.busy or self.document_job or self.root.grab_current()):
+            if self.watch_inbox is None:
+                pixels = MAX_PIXELS - sum(p.image.width * p.image.height for p in self.draft.pages)
+                if len(self.draft.pages) >= MAX_PAGES or pixels <= 0:
+                    self.stop_folder_watch()
+                    self.status.set("工作稿容量已满，已停止监听")
+                    return
+                inbox = self.watch_inbox = Queue(maxsize=1)
+
+                def worker():
+                    try:
+                        inbox.put_nowait(watch.poll(pixels))
+                    except Exception as error:
+                        inbox.put_nowait(error)
+
+                Thread(target=worker, daemon=True).start()
+            else:
+                try:
+                    result = self.watch_inbox.get_nowait()
+                except Empty:
+                    pass
+                else:
+                    self.watch_inbox = None
+                    self.receive_watched_file(watch, result)
+        if self.folder_watch is watch:
+            delay = 150 if self.watch_inbox is not None else 750
+            self.watch_timer = self.root.after(delay, self.poll_folder_watch)
+
+    def receive_watched_file(self, watch, result):
+        if isinstance(result, Exception):
+            self.stop_folder_watch()
+            self.status.set(f"目录监听已停止 · {result}")
+        elif result.started:
+            self.watch_status.set(f"监听中 · {watch.folder.name or watch.folder.drive}")
+        elif result.error:
+            self.status.set(f"监听跳过 · {result.relative} · {result.error}")
+        elif result.image is not None:
+            if result.key in self.image_keys:
+                self.status.set(f"监听跳过重复图片 · {result.relative}")
+            elif self.add_page_image(result.relative, result.image, result.path, activate=False, notify=False,
+                                     key=result.key):
+                self.status.set(f"监听已导入 · {result.relative}")
+            else:
+                self.stop_folder_watch()
+                self.status.set(f"工作稿容量不足，已停止监听 · {result.relative}")
+
     def choose_scan_pdf(self):
         if self.busy:
             return
@@ -941,7 +1032,7 @@ class Application:
                                lambda: probe_folder(folder, recursive=recursive, known_keys=known),
                                lambda items: self.confirm_folder_import(folder, items))
 
-    def start_folder_step(self, status, work, completed):
+    def start_folder_step(self, status, work, completed, *, error_title="读取文件夹失败"):
         inbox = Queue()
         self.busy = True
         self.status.set(status)
@@ -954,19 +1045,19 @@ class Application:
                 inbox.put(error)
 
         Thread(target=worker, daemon=True).start()
-        self.root.after(80, self.collect_folder_step, inbox, completed)
+        self.root.after(80, self.collect_folder_step, inbox, completed, error_title)
 
-    def collect_folder_step(self, inbox, completed):
+    def collect_folder_step(self, inbox, completed, error_title):
         try:
             result = inbox.get_nowait()
         except Empty:
-            self.root.after(80, self.collect_folder_step, inbox, completed)
+            self.root.after(80, self.collect_folder_step, inbox, completed, error_title)
             return
         self.busy = False
         self.update_buttons()
         if isinstance(result, Exception):
-            self.status.set("文件夹读取失败")
-            messagebox.showerror("读取文件夹失败", str(result), parent=self.root)
+            self.status.set(error_title)
+            messagebox.showerror(error_title, str(result), parent=self.root)
         else:
             completed(result)
 
@@ -1086,13 +1177,31 @@ class Application:
             if self.phone_page is not None:
                 self.phone_window.received(self.phone_page + 1)
 
-    def add_capture(self, source, image, *, activate=True, notify=True):
+    def open_scanner(self):
+        if self.busy or self.document_job or os.name != "nt":
+            return
+        pixels = MAX_PIXELS - sum(p.image.width * p.image.height for p in self.draft.pages)
+        if len(self.draft.pages) >= MAX_PAGES or pixels <= 0:
+            messagebox.showinfo("工作稿已满", "请保存当前工作稿，再用单独的工作稿扫描。", parent=self.root)
+            return
+        from scanner_capture import scan_page
+
+        def completed(image):
+            if image is None:
+                self.status.set("已取消扫描")
+            elif self.add_capture("扫描仪", image, suffix=".png"):
+                self.status.set("扫描页已导入，可框选或识别")
+
+        self.start_folder_step("正在等待 Windows 扫描对话框…", lambda: scan_page(pixels), completed,
+                               error_title="扫描失败")
+
+    def add_capture(self, source, image, *, activate=True, notify=True, suffix=".jpg"):
         self.capture_count += 1
         now = datetime.now().astimezone()
         stamp = now.strftime("%Y%m%d_%H%M%S")
         if source == "摄像头":
             image.info.setdefault("capture_at", now.isoformat())
-        return self.add_page_image(f"{source}_{stamp}_{self.capture_count:03d}.jpg", image,
+        return self.add_page_image(f"{source}_{stamp}_{self.capture_count:03d}{suffix}", image,
                                    activate=activate, notify=notify)
 
     def collect_phone_photos(self):
@@ -1637,6 +1746,9 @@ class Application:
             (self.open_button, ready), (self.open_draft_button, ready),
             (self.import_pdf_button, ready),
             (self.folder_button, ready),
+            (self.watch_button, ready and self.folder_watch is None),
+            (self.stop_watch_button, self.folder_watch is not None),
+            (self.scanner_button, ready and self.document_job is None and os.name == "nt"),
             (self.choose_export_pages, ready and has_page),
             (self.set_handout_title, ready and has_page),
             (self.batch_button, ready and bool(pending_indices(self.draft))),
@@ -2515,6 +2627,8 @@ class Application:
         self.status.set(f"已打开工作稿 · {len(candidate.pages)} 页 · {len(candidate.selections)} 道选题")
 
     def load_workspace(self, candidate, path, journal=None):
+        if self.folder_watch is not None:
+            self.stop_folder_watch(notify=False)
         self.draft, self.draft_path, self.batch_journal = candidate, path, journal
         self.question_panel.reset()
         self.notebook_panel.reset_filters()
@@ -2588,6 +2702,8 @@ class Application:
             if viewer.window.winfo_exists():
                 viewer.close()
         self.root.after_cancel(self.phone_poll)
+        if self.folder_watch is not None:
+            self.stop_folder_watch(notify=False)
         self.root.destroy()
 
     def save_crop(self):
