@@ -13,6 +13,7 @@ import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
 from archive_fields_ui import ArchiveClauses, ArchiveFields
+from archive_redaction_ui import RedactionDialog
 from archive_tables_ui import ArchiveTables
 
 from document_archive import read_archive, restore_member, search_archive, original_page, SUFFIX
@@ -108,6 +109,7 @@ class ArchiveView(tk.Toplevel):
         super().__init__(root)
         self.path, self.data = path, data
         self.number = 0
+        self.redaction = None
         self.temp = TemporaryDirectory(prefix="studyocr-archive-view-")
         self.source = Path(self.temp.name) / ("original" + Path(data["original"]["name"]).suffix)
         self.title(f"归档 · {data['original']['name']}")
@@ -118,6 +120,7 @@ class ArchiveView(tk.Toplevel):
         actions.pack(fill="x")
         ttk.Button(actions, text="恢复原件…", command=lambda: self.save(original=True)).pack(side="left")
         ttk.Button(actions, text="另存可搜索 PDF…", command=lambda: self.save(original=False)).pack(side="left", padx=4)
+        ttk.Button(actions, text="脱敏分享…", command=lambda: self.redact(image_preview)).pack(side="left")
         ttk.Button(actions, text="上一页", command=lambda: self.display(self.number - 1)).pack(side="left", padx=(10, 2))
         ttk.Button(actions, text="下一页", command=lambda: self.display(self.number + 1)).pack(side="left")
         self.page_status = tk.StringVar(value="等待显示原件")
@@ -224,7 +227,18 @@ class ArchiveView(tk.Toplevel):
                 return
             messagebox.showinfo("另存完成", Path(target).name, parent=self)
 
+    def redact(self, image_preview):
+        if self.redaction is not None and self.redaction.winfo_exists():
+            self.redaction.lift()
+        elif self.tables.future is not None:
+            messagebox.showinfo("脱敏分享", "当前页表格正在识别，请稍候。", parent=self)
+        elif self.number and self.source.exists():
+            self.redaction = RedactionDialog(self, image_preview)
+
     def close(self):
+        if self.redaction is not None and self.redaction.winfo_exists():
+            self.redaction.lift()
+            return
         if self.tables.future is not None:
             messagebox.showinfo("识别表格", "当前页正在识别，请稍候。", parent=self)
             return

@@ -12,6 +12,7 @@ from tempfile import TemporaryDirectory
 from PIL import Image
 from batch_jobs import pending_indices
 from archive_fields import FIELD_LABELS, detect_clauses, detect_fields, load_reviews, review_path
+from archive_redaction import create_sharing_copy, read_redaction_plan
 from archive_table_export import export_tables
 from archive_tables import extract_tables
 
@@ -543,6 +544,16 @@ def archive_command(args):
         result["clauses"] = [asdict(item) for item in detect_clauses(read_archive(args.archive))]
     elif args.action == "tables":
         archive_table_command(args, result)
+    elif args.action == "redact":
+        data = read_archive(args.archive)
+        marks = read_redaction_plan(args.regions, data)
+        if args.output.is_symlink():
+            raise FileExistsError("目标已存在，请为分享副本使用新的文件名")
+        output = output_destinations({"pdf": (args.output, ".pdf")}, (args.archive, args.regions))["pdf"]
+        with TemporaryDirectory(prefix="studyocr-redaction-") as directory:
+            source = Path(directory) / ("original" + Path(data["original"]["name"]).suffix)
+            restore_member(args.archive, source, original=True)
+            result.update(create_sharing_copy(source, data, marks, output), output=str(output))
     else:
         restore_member(args.archive, args.output, original=args.action == "original")
         result["output"] = str(args.output.resolve())
@@ -629,6 +640,10 @@ def build_parser():
     archive_tables.add_argument("--ocr", action="store_true", help="重新读取图像文字")
     archive_tables.add_argument("--xlsx", type=Path)
     archive_tables.add_argument("--csv", type=Path)
+    redact = actions.add_parser("redact", help="用指定像素框另存不可搜索的纯图像脱敏 PDF")
+    redact.add_argument("archive", type=Path)
+    redact.add_argument("--regions", type=Path, required=True, help="绑定原件 SHA-256 的 JSON 区域清单")
+    redact.add_argument("--output", type=Path, required=True)
     for action, label in (("original", "恢复原件"), ("pdf", "另存可搜索 PDF")):
         extract = actions.add_parser(action, help=label)
         extract.add_argument("archive", type=Path)
