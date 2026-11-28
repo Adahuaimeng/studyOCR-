@@ -11,7 +11,7 @@ from tempfile import TemporaryDirectory
 from archive_fields import compact
 from archive_structure import FOOTNOTE
 from archive_structure_review import reviewed_structure
-from document_archive import original_page
+from document_archive import original_page, selected_archive_pages
 from document_source import SourcePage, coordinates
 from formula_export import latex_markup
 from handout import sections_for
@@ -168,7 +168,10 @@ def project_document(root, sheets, mode, auto_figures, source_numbers, template)
 
 
 def archive_document(root, source, data, pages, reviews, template):
-    for number, page in enumerate(reviewed_structure(source, data, pages, reviews), 1):
+    ordered = selected_archive_pages(data, pages)
+    analyzed = {page.number: page for page in reviewed_structure(source, data, ordered, reviews)}
+    for number, source_page in enumerate(ordered, 1):
+        page = analyzed[source_page]
         blocks = []
         image = None
         for index, item in enumerate(page.blocks, 1):
@@ -187,6 +190,8 @@ def archive_document(root, source, data, pages, reviews, template):
             for key in ("level", "target", "continued_from", "label"):
                 if value := getattr(item, key):
                     record[key] = value
+            if item.continued_from:
+                record["continued_from_page"] = page.number - 1
             if kind in ("figure", "table", "formula_review"):
                 if image is None:
                     image = original_page(source, page.number)

@@ -12,6 +12,7 @@ from zipfile import BadZipFile, ZipFile
 
 import pypdfium2 as pdfium
 from PIL import Image
+from pypdf import PdfReader, PdfWriter
 from reportlab.lib.utils import ImageReader
 from reportlab.pdfgen.canvas import Canvas
 
@@ -296,3 +297,43 @@ def original_page(path, number):
         return open_image(path, max_pixels=MAX_PIXELS)
     with pdfium.PdfDocument(path) as document, closing(document[number - 1]) as page:
         return render_scan(page, archive_scale(*page.get_size()))
+
+
+def selected_archive_pages(data, pages):
+    selected = tuple(pages)
+    if not selected or any(type(page) is not int or not 1 <= page <= len(data["pages"]) for page in selected):
+        raise ValueError("所选页码无效或超出归档范围")
+    if len(set(selected)) != len(selected):
+        raise ValueError("每个原页只能选择一次")
+    return selected
+
+
+def combine_archive_pdf(archive, pages, target):
+    data = read_archive(archive)
+    selected = selected_archive_pages(data, pages)
+    target = Path(target)
+    if target.suffix.lower() != ".pdf":
+        raise ValueError("合册目标需要使用 .pdf 扩展名")
+    if target.exists() or target.is_symlink():
+        raise FileExistsError("合册目标已存在，请使用新的文件名")
+    with TemporaryDirectory(prefix="studyocr-combine-") as directory:
+        source = Path(directory) / "source.pdf"
+        restore_member(archive, source, original=False)
+
+        def write(path):
+            with source.open("rb") as stream:
+                reader = PdfReader(stream, strict=True)
+                if len(reader.pages) != len(data["pages"]):
+                    raise ValueError("可搜索 PDF 与归档索引的页数不一致")
+                with PdfWriter() as writer:
+                    for number in selected:
+                        writer.add_page(reader.pages[number - 1])
+                    writer.write(path)
+            with path.open("rb") as stream:
+                if len(PdfReader(stream, strict=True).pages) != len(selected):
+                    raise ValueError("合册 PDF 的页数校验失败")
+            if path.stat().st_size > MAX_PDF:
+                raise ValueError("合册 PDF 超过文件大小上限")
+
+        publish_files(((target, write),))
+    return {"output": str(target.resolve()), "source_pages": selected, "pages": len(selected)}

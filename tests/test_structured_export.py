@@ -4,8 +4,10 @@ from tempfile import TemporaryDirectory
 from unittest import TestCase
 
 from PIL import Image
+from pypdf import PdfReader
+from reportlab.pdfgen.canvas import Canvas
 
-from document_archive import build_archive
+from document_archive import build_archive, combine_archive_pdf
 from ocr_core import Rect, Scan, TextKind, TextLine
 from question_regions import QuestionPart, QuestionRole
 from structured_export import default_template, export_archive_bundle, export_project_bundle, read_template
@@ -101,3 +103,34 @@ class StructuredExportTest(TestCase):
             doc = json.loads((out / "document.json").read_text(encoding="utf-8"))
             self.assertEqual([page["notebook"]["mode"] for page in doc["pages"]], ["transcript", "index"])
             self.assertFalse(any("asset" in block for block in doc["pages"][1]["blocks"]))
+
+    def test_archive_selection_has_identical_order_in_pdf_and_bundle(self):
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            pdf = root / "source.pdf"
+            archive = root / "source.ocrarchive"
+            writer = Canvas(str(pdf))
+            for marker in ("ALPHA", "BETA", "GAMMA"):
+                writer.drawString(45, 550, f"{marker} has distinctive source text in this fixture")
+                writer.showPage()
+            writer.save()
+            data = build_archive(pdf, archive)
+            order = (3, 1)
+            target = root / "arranged.pdf"
+            result = combine_archive_pdf(archive, order, target)
+            self.assertEqual(result["source_pages"], order)
+            self.assertEqual([page.extract_text().split()[0] for page in PdfReader(target).pages], ["GAMMA", "ALPHA"])
+
+            out = root / "bundle"
+            export_archive_bundle(out, default_template("research"), pdf, data, order, {})
+            doc = json.loads((out / "document.json").read_text(encoding="utf-8"))
+            self.assertEqual([page["source_page"] for page in doc["pages"]], list(order))
+            md = (out / "document.md").read_text(encoding="utf-8")
+            self.assertLess(md.index("GAMMA"), md.index("ALPHA"))
+            with self.assertRaises(FileExistsError):
+                combine_archive_pdf(archive, order, target)
+            with self.assertRaisesRegex(ValueError, "只能选择一次"):
+                combine_archive_pdf(archive, (1, 1), root / "duplicate.pdf")
+            with self.assertRaisesRegex(ValueError, "只能选择一次"):
+                export_archive_bundle(root / "duplicate", default_template("research"), pdf, data, (1, 1), {})
+            self.assertFalse((root / "duplicate").exists())
