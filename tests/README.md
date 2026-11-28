@@ -64,3 +64,7 @@ python -X utf8 -m tests.question_boundary_acceptance --font C:/Windows/Fonts/msy
 ## 多栏与图表关联专项验收
 
 用 Agent CLI 将三号样本建档为 `21.ocrarchive` 和 `22.ocrarchive`。在安装可选开发依赖 PyMuPDF 的环境执行 `python -m tests.archive_structure_benchmark "测试图片/三号训练样本" "发布 版本七/结构试用" --output 验收结果.json`。顺序测试从人工核过的页面区段抽取原页坐标，单独统计栏内和跨栏对。图注与表题用预标的原图或表内坐标检查绑定。
+
+## 页序与分册验收
+
+执行 `python -m tests.page_order_benchmark "测试图片" --output 验收结果.json`，以工作区现有文档渲染 10 批排序样本。页脚用本地 OCR 读取，拍摄时间用写入 EXIF 的模拟值。该脚本逐批检查完整建议页序、去除指定页、手动换序及切分结果。可用 `--project` 另存首批试用工作稿。
