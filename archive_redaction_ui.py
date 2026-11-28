@@ -6,6 +6,7 @@ from queue import Empty, SimpleQueue
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
+from archive_navigation import ArchiveNavigation
 from archive_redaction import MAX_REGIONS, create_sharing_copy, painted_page, preview_source
 
 
@@ -30,9 +31,8 @@ class RedactionDialog(tk.Toplevel):
 
         top = ttk.Frame(self, padding=6)
         top.pack(fill="x")
-        for caption, delta in (("上一页", -1), ("下一页", 1)):
-            ttk.Button(top, text=caption, command=lambda step=delta: self.display(self.number + step)).pack(
-                side="left", padx=(0, 4))
+        self.navigation = ArchiveNavigation(top, self.total, self.display)
+        self.navigation.pack(side="left")
         ttk.Label(top, textvariable=self.page_label).pack(side="left", padx=4)
         ttk.Checkbutton(top, text="遮盖效果预览", variable=self.paint,
                         command=self.redraw).pack(side="right", padx=(5, 0))
@@ -46,6 +46,8 @@ class RedactionDialog(tk.Toplevel):
         sidebar = ttk.Frame(panes, padding=5)
         panes.add(sidebar, weight=1)
         ttk.Label(sidebar, text="在左侧拖框，点击「添加遮盖」。请检查同一信息是否还出现在其他页。",
+                  wraplength=238).pack(anchor="w", pady=(0, 5))
+        ttk.Label(sidebar, text="分享版省略 PDF 批注和表单。通过批注显示的章印也会省略。",
                   wraplength=238).pack(anchor="w", pady=(0, 5))
         self.add_button = ttk.Button(sidebar, text="添加遮盖", command=self.add)
         self.add_button.pack(fill="x", pady=(0, 5))
@@ -101,6 +103,7 @@ class RedactionDialog(tk.Toplevel):
         except (OSError, ValueError, RuntimeError) as error:
             messagebox.showerror("页预览失败", str(error), parent=self)
             return False
+        self.navigation.show(number)
         self.page_label.set(f"第 {number} 页 / {self.total} 页")
         self.redraw()
         return True

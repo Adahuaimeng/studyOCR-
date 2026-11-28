@@ -60,7 +60,7 @@ def fixture(root):
         xmp = XmpInformation.create()
         xmp.dc_title = {"x-default": SECRET_METADATA}
         writer.xmp_metadata = xmp
-        writer.add_outline_item(SECRET_OUTLINE, 0)
+        writer.add_outline_item(title=SECRET_OUTLINE, page_number=0)
         writer.add_attachment(f"{SECRET_ATTACHMENT}.txt", SECRET_ATTACHMENT.encode())
         writer.add_annotation(0, Text(rect=(210, 185, 230, 202), text=SECRET_ANNOTATION, open=False))
         writer.pages[1].rotate(90)

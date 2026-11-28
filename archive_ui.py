@@ -13,6 +13,7 @@ import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
 from archive_fields_ui import ArchiveClauses, ArchiveFields
+from archive_navigation import ArchiveNavigation
 from archive_redaction_ui import RedactionDialog
 from archive_tables_ui import ArchiveTables
 
@@ -121,8 +122,8 @@ class ArchiveView(tk.Toplevel):
         ttk.Button(actions, text="恢复原件…", command=lambda: self.save(original=True)).pack(side="left")
         ttk.Button(actions, text="另存可搜索 PDF…", command=lambda: self.save(original=False)).pack(side="left", padx=4)
         ttk.Button(actions, text="脱敏分享…", command=lambda: self.redact(image_preview)).pack(side="left")
-        ttk.Button(actions, text="上一页", command=lambda: self.display(self.number - 1)).pack(side="left", padx=(10, 2))
-        ttk.Button(actions, text="下一页", command=lambda: self.display(self.number + 1)).pack(side="left")
+        self.navigation = ArchiveNavigation(actions, len(data["pages"]), self.display)
+        self.navigation.pack(side="left", padx=(8, 0))
         self.page_status = tk.StringVar(value="等待显示原件")
         ttk.Label(actions, textvariable=self.page_status).pack(side="left", padx=8)
 
@@ -188,6 +189,7 @@ class ArchiveView(tk.Toplevel):
             self.preview.draw_boxes()
             if bounds:
                 self.preview.center_on(bounds)
+            self.navigation.show(number)
             labels = {"embedded": "原有文字层", "ocr": "本地 OCR", "empty": "未提取到文字"}
             self.page_status.set(f"原页 {number} / {len(pages)} · {labels[pages[number - 1]['text_source']]}")
         except (OSError, ValueError, RuntimeError) as error:
@@ -238,13 +240,15 @@ class ArchiveView(tk.Toplevel):
     def close(self):
         if self.redaction is not None and self.redaction.winfo_exists():
             self.redaction.lift()
-            return
+            return False
         if self.tables.future is not None:
             messagebox.showinfo("识别表格", "当前页正在识别，请稍候。", parent=self)
-            return
-        if self.fields.can_close():
-            self.temp.cleanup()
-            self.destroy()
+            return False
+        if not self.fields.can_close():
+            return False
+        self.temp.cleanup()
+        self.destroy()
+        return True
 
 
 def open_archive(root, path, image_preview):

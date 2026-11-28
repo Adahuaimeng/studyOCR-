@@ -15,7 +15,7 @@ from PIL import Image, ImageTk
 
 from ai_ui import Assistant
 from app_paths import ASSETS, default_file_directory
-from archive_ui import ArchiveBuild, FILETYPES as ARCHIVE_FILETYPES, open_archive
+from archive_ui import ArchiveBuild, ArchiveView, FILETYPES as ARCHIVE_FILETYPES, open_archive
 from batch_jobs import BatchJournal, folder_images, pending_indices, run_batch
 from document_preview import DocumentExport, prepare_document
 from export_page_ui import ExportPagesDialog
@@ -2436,6 +2436,12 @@ class Application:
             return
         if not self.discard_or_save():
             return
+        for window in self.root.winfo_children():
+            if isinstance(window, ArchiveBuild):
+                window.lift()
+                return
+            if isinstance(window, ArchiveView) and not window.close():
+                return
         for editor in self.editors:
             if editor.window.winfo_exists() and not editor.close():
                 return
