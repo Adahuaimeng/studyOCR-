@@ -73,9 +73,14 @@ def pdf_text_lines(page, bitmap, image):
 
 
 def meaningful(lines):
-    text = "".join(line.text for line in lines)
-    good = sum(character.isalnum() for character in text)
-    return good >= 15 and text.count("\ufffd") < good / 10
+    fragments = ["".join(character for character in search_key(line.text) if character.isalnum())
+                 for line in lines]
+    good = sum(map(len, fragments))
+    if good < 15 or sum(line.text.count("\ufffd") for line in lines) >= good / 10:
+        return False
+    # A dense tiled watermark can be the entire embedded text layer of a scanned PDF.
+    shingles = [value[i:i + 5] for value in fragments for i in range(len(value) - 4)]
+    return len(shingles) < 60 or len(set(shingles)) / len(shingles) >= .10
 
 
 def page_records(image, lines, source):
