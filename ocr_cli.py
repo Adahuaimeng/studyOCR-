@@ -2,7 +2,7 @@
 
 from argparse import ArgumentParser
 from contextlib import redirect_stdout
-from dataclasses import replace
+from dataclasses import asdict, replace
 from hashlib import sha256
 import json
 from pathlib import Path
@@ -10,6 +10,7 @@ import sys
 
 from PIL import Image
 from batch_jobs import pending_indices
+from archive_fields import FIELD_LABELS, detect_clauses, detect_fields, load_reviews, review_path
 
 from document_archive import build_archive, read_archive, restore_member, search_archive
 from document_preview import DocumentExport
@@ -504,6 +505,13 @@ def archive_command(args):
     elif args.action == "search":
         hits = search_archive(read_archive(args.archive), args.query)
         result["hits"] = [{"page": hit.page, "text": hit.text, "bounds": rectangle(hit.bounds)} for hit in hits]
+    elif args.action == "fields":
+        data = read_archive(args.archive)
+        confirmed = load_reviews(review_path(args.archive), data)
+        result["candidates"] = [asdict(item) for item in detect_fields(data) if not args.kind or item.kind == args.kind]
+        result["confirmed"] = [asdict(item) for item in confirmed.values() if not args.kind or item.kind == args.kind]
+    elif args.action == "clauses":
+        result["clauses"] = [asdict(item) for item in detect_clauses(read_archive(args.archive))]
     else:
         restore_member(args.archive, args.output, original=args.action == "original")
         result["output"] = str(args.output.resolve())
@@ -577,6 +585,11 @@ def build_parser():
     archive_search = actions.add_parser("search", help="搜索归档并返回原页坐标")
     archive_search.add_argument("archive", type=Path)
     archive_search.add_argument("query")
+    archive_fields = actions.add_parser("fields", help="列出字段候选及同目录的人工确认结果")
+    archive_fields.add_argument("archive", type=Path)
+    archive_fields.add_argument("--kind", choices=FIELD_LABELS)
+    archive_clauses = actions.add_parser("clauses", help="列出条款标题和原页坐标")
+    archive_clauses.add_argument("archive", type=Path)
     for action, label in (("original", "恢复原件"), ("pdf", "另存可搜索 PDF")):
         extract = actions.add_parser(action, help=label)
         extract.add_argument("archive", type=Path)

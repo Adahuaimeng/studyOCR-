@@ -12,6 +12,8 @@ from tempfile import TemporaryDirectory
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
+from archive_fields_ui import ArchiveClauses, ArchiveFields
+
 from document_archive import read_archive, restore_member, search_archive, original_page, SUFFIX
 from file_publish import publish_files
 
@@ -128,8 +130,10 @@ class ArchiveView(tk.Toplevel):
         ttk.Button(actions, text="放大", command=lambda: self.set_zoom(min(4, self.zoom * 1.4))).pack(
             side="right", padx=4)
         panes.add(self.preview, weight=3)
-        right = ttk.Frame(panes, padding=(6, 0, 7, 7))
-        panes.add(right, weight=2)
+        tabs = ttk.Notebook(panes)
+        panes.add(tabs, weight=2)
+        right = ttk.Frame(tabs, padding=(6, 4, 7, 7))
+        tabs.add(right, text="搜索文字")
         row = ttk.Frame(right)
         row.pack(fill="x")
         self.query = tk.StringVar()
@@ -151,6 +155,9 @@ class ArchiveView(tk.Toplevel):
         self.results.bind("<Double-1>", lambda event: self.locate())
         self.results.bind("<Return>", lambda event: self.locate())
         self.hits = ()
+        self.fields = ArchiveFields(tabs, self)
+        tabs.add(self.fields, text="字段候选")
+        tabs.add(ArchiveClauses(tabs, self), text="条款导航")
         self.grab_set()
         self.after_idle(lambda: self.display(1))
 
@@ -213,8 +220,9 @@ class ArchiveView(tk.Toplevel):
             messagebox.showinfo("另存完成", Path(target).name, parent=self)
 
     def close(self):
-        self.temp.cleanup()
-        self.destroy()
+        if self.fields.can_close():
+            self.temp.cleanup()
+            self.destroy()
 
 
 def open_archive(root, path, image_preview):
