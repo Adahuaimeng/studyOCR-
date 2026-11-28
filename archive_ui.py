@@ -13,6 +13,7 @@ import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
 from archive_fields_ui import ArchiveClauses, ArchiveFields
+from archive_tables_ui import ArchiveTables
 
 from document_archive import read_archive, restore_member, search_archive, original_page, SUFFIX
 from file_publish import publish_files
@@ -158,12 +159,16 @@ class ArchiveView(tk.Toplevel):
         self.fields = ArchiveFields(tabs, self)
         tabs.add(self.fields, text="字段候选")
         tabs.add(ArchiveClauses(tabs, self), text="条款导航")
+        self.tables = ArchiveTables(tabs, self)
+        tabs.add(self.tables, text="表格导出")
         self.grab_set()
         self.after_idle(lambda: self.display(1))
 
     def display(self, number, bounds=None):
         pages = self.data["pages"]
         if not 1 <= number <= len(pages):
+            return
+        if number != self.number and self.tables.future is not None:
             return
         try:
             if number != self.number:
@@ -220,6 +225,9 @@ class ArchiveView(tk.Toplevel):
             messagebox.showinfo("另存完成", Path(target).name, parent=self)
 
     def close(self):
+        if self.tables.future is not None:
+            messagebox.showinfo("识别表格", "当前页正在识别，请稍候。", parent=self)
+            return
         if self.fields.can_close():
             self.temp.cleanup()
             self.destroy()

@@ -7,10 +7,13 @@ from hashlib import sha256
 import json
 from pathlib import Path
 import sys
+from tempfile import TemporaryDirectory
 
 from PIL import Image
 from batch_jobs import pending_indices
 from archive_fields import FIELD_LABELS, detect_clauses, detect_fields, load_reviews, review_path
+from archive_table_export import export_tables
+from archive_tables import extract_tables
 
 from document_archive import build_archive, read_archive, restore_member, search_archive
 from document_preview import DocumentExport
@@ -492,6 +495,32 @@ def formulas(args):
     return result
 
 
+def archive_table_command(args, result):
+    data = read_archive(args.archive)
+    pages = tuple(dict.fromkeys(args.page or (1,)))
+    if any(not 1 <= page <= len(data["pages"]) for page in pages):
+        raise ValueError("表格页码超出归档范围")
+    if args.table is not None and (len(pages) != 1 or args.table < 1):
+        raise ValueError("--table 需要一页及从 1 起算的表序号")
+    destinations = output_destinations({"xlsx": (args.xlsx, ".xlsx"), "csv": (args.csv, ".csv")},
+                                       (args.archive,))
+    with TemporaryDirectory(prefix="studyocr-tables-") as directory:
+        source = Path(directory) / ("original" + Path(data["original"]["name"]).suffix)
+        restore_member(args.archive, source, original=True)
+        tables = extract_tables(source, pages, force_ocr=args.ocr, rotation=args.rotation)
+    if args.table is not None:
+        tables = tuple(table for table in tables if table.number == args.table)
+        if not tables:
+            raise ValueError("所选页没有该表序号")
+    if destinations:
+        export_tables(tables, xlsx=destinations.get("xlsx"), csv_path=destinations.get("csv"))
+    result["tables"] = [
+        {**asdict(table), "bounds": rectangle(table.bounds), "cells": [
+            {**asdict(cell), "row": cell.row + 1, "column": cell.column + 1, "bounds": rectangle(cell.bounds)}
+            for cell in table.cells]} for table in tables]
+    result["files"] = {key: str(path) for key, path in destinations.items()}
+
+
 def archive_command(args):
     result = {"schema_version": SCHEMA_VERSION, "command": "archive", "action": args.action}
     if args.action == "create":
@@ -512,6 +541,8 @@ def archive_command(args):
         result["confirmed"] = [asdict(item) for item in confirmed.values() if not args.kind or item.kind == args.kind]
     elif args.action == "clauses":
         result["clauses"] = [asdict(item) for item in detect_clauses(read_archive(args.archive))]
+    elif args.action == "tables":
+        archive_table_command(args, result)
     else:
         restore_member(args.archive, args.output, original=args.action == "original")
         result["output"] = str(args.output.resolve())
@@ -590,6 +621,14 @@ def build_parser():
     archive_fields.add_argument("--kind", choices=FIELD_LABELS)
     archive_clauses = actions.add_parser("clauses", help="列出条款标题和原页坐标")
     archive_clauses.add_argument("archive", type=Path)
+    archive_tables = actions.add_parser("tables", help="识别有框表格，附原页坐标，可导出 XLSX 或 CSV")
+    archive_tables.add_argument("archive", type=Path)
+    archive_tables.add_argument("--page", action="append", type=int, help="原页页码，可多次指定，默认第 1 页")
+    archive_tables.add_argument("--table", type=int, help="单页内从 1 起算的表序号")
+    archive_tables.add_argument("--rotation", type=int, choices=(0, 90, 180, 270), default=0)
+    archive_tables.add_argument("--ocr", action="store_true", help="重新读取图像文字")
+    archive_tables.add_argument("--xlsx", type=Path)
+    archive_tables.add_argument("--csv", type=Path)
     for action, label in (("original", "恢复原件"), ("pdf", "另存可搜索 PDF")):
         extract = actions.add_parser(action, help=label)
         extract.add_argument("archive", type=Path)
