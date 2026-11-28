@@ -8,6 +8,16 @@ python -m tests.baseline
 
 默认检查公开样图和历史工作稿的 SHA-256，然后运行旧稿读写、Agent CLI JSON v1、拒绝覆盖、Word 原生公式和表格、长段跨页、目录页码、裁切溯源及照片 PDF 搜索层检查。默认模式使用固定工作稿和合成输入，适合每次小提交运行。
 
+8.4 的可选压测在 Windows 上用 `psutil` 记录进程峰值工作集和试用目录采样大小。两个输出目录均需要使用新名称。
+
+```powershell
+python -m pip install psutil
+python -X utf8 -m tests.batch_volume_trial '.\发布 版本八\百页试用' --scale 100
+python -X utf8 -m tests.batch_volume_trial '.\发布 版本八\千页试用' --scale 1000
+```
+
+百页组执行真实 OCR 和进程强制关停，随后核查工作稿及照片 PDF。千页组用模拟 OCR 验证队列和分册，两个组的耗时与峰值分别记录。
+
 ```powershell
 python -m tests.baseline --real --report "$env:TEMP\studyocr-baseline.json"
 python -m tests.baseline --warm --portable ".\发布 版本三\StudyOCR-1.2.0-win-x64\ocr-cli.exe"

@@ -136,7 +136,20 @@ Agent 可按识别结果修订文字或类别。把以下 JSON 保存为 `修改
 - `run` 每页独立提交。进程退出后再次运行即可处理待办项。正在处理但尚未提交的页会从该页开始。用 `--failed-only` 重试失败队列，可重复传 `--item` 指定编号。读取 `counts.failed` 或逐项 `status` 判断有没有失败页。单页失败会记录原因，批命令完成时仍返回退出码 0。
 - `update` 仅追加新路径。已完成文件的内容变化会记录在审计里，先前结果保留。需要把变化后的文件另识为新页时，可换个相对文件名再执行 `update`。修复原失败路径后直接重试即可。
 - `status` 输出每项状态、已提交的尝试次数、完成页 ID 和 UTC 审计事件。`project` 将成功页写入新的工作稿，使用 `--base` 时按页 ID 保留旧稿中的文字校对、结构和选页，只追加缺少的成功页。可以接着用 `export` 生成 Word 或 PDF。
-- `.ocrbatch` 含识别数据及来源目录，供本机续跑。跨目录整理或分享时可使用另存的 `.ocrproj`。批任务仍遵循单份工作稿的 200 页和 2.5 亿像素上限。
+- `.ocrbatch` 含识别数据及来源目录，供本机续跑。跨目录整理或分享时可使用另存的 `.ocrproj`。批任务逐页保存，单份工作稿仍有 200 页和 2.5 亿像素上限。更大的任务用分册命令输出。
+
+### 大批次分册
+
+```powershell
+& $ocr batch volumes '.\任务.ocrbatch' --output '.\分册工作稿' --pages-per-volume 35
+& $ocr batch volumes '.\任务.ocrbatch' --output '.\分册照片PDF' --format pdf
+& $ocr batch volumes '.\任务.ocrbatch' --output '.\分册重建PDF' --format pdf --pdf-style clean
+& $ocr batch volumes '.\任务.ocrbatch' --output '.\分册Word' --format docx
+```
+
+- 输出目录必须是新目录。程序按原队列顺序逐册读取成功页，默认每册最多 25 个来源页，像素目标为 4,800 万。可用 `--pixels-per-volume` 调整。单页超过像素目标时单独成册，并继续遵守工作稿的像素上限。
+- `manifest.json` 记录分册时的批任务状态、审计事件、各册文件名和每个成功页的 `output.source_position`。该字段表示该册内的来源序号，Word 和重建 PDF 重新排版后，物理页码可能不同。待处理页、失败页和已跳过的重复项在清单中保留状态，可在原批任务继续处理。
+- 照片 PDF 保留空白页和没有文字的来源。若 Word 或重建 PDF 中有页缺少可重建内容，本次分册停止并给出页名，已生成的临时册随本次导出一起撤回。可改用照片 PDF，或通过分册工作稿校对后导出。
 
 讲义的 `blocks[].role` 可包含 `list_item`（编号知识点）与 `callout_label`（栏目提示）。正文的源行和 `line_id` 校对协议保持兼容。桌面为页面设置的讲义标题随工作稿提供给导出器。按类别导出导致大量文字被排除时，`layout_checks` 给出 `content_filtered`，包含纳入、排除行数及因筛选而省略的来源。照片 PDF 保留原图。
 
