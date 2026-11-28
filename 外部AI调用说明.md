@@ -217,6 +217,15 @@ Agent 可按识别结果修订文字或类别。把以下 JSON 保存为 `修改
 
 输出目录需要使用新名称。可迁移整个文件夹，Markdown、JSON 和裁片引用均可继续使用。`document.json` 的 `schema_version` 为 1，`pages[].blocks` 保持阅读顺序。`source_page` 从 1 起算。`bounds` 对应屏幕显示方向下的整页，`input_bounds` 对应初始输入方向。坐标按左上角起算。归档题注和续表可通过 `target` 与 `continued_from` 查找同一导出里的块。对跨页关联可多选一页，以把被引用的上一页一起导出。
 
+处理接收到的交换目录时，可先校验 JSON 与 PNG 裁片。使用源码环境时，将 `ocr-cli` 换成 `python -X utf8 -m ocr_cli`。
+
+```powershell
+ocr-cli validate-ir 'D:\整理输出\论文结构\document.json'
+ocr-cli validate-ir 'D:\整理输出\论文结构\document.json' --json-only
+```
+
+读取 `valid` 与 `issues`。仅有 JSON 时可传 `--json-only`。依照 `pages` 和 `blocks` 的数组顺序读取，保留未知字段，优先使用有 `latex` 的片段或 `asset.path` 指向的图表裁片。需要独立生成离线 HTML 可参照 [结构交换规范和示例](结构交换规范.md)。
+
 `template.json` 使用 `version` 1，`preset` 可为 `research`、`notes` 或 `report`。可配置 `title` 字符串及 `page_headings`、`source_markers`、`include_running` 布尔值。重跑时沿用相同来源、选页与提取参数，并用 `--template` 读取保存的配置。归档默认使用已保存的结构复核，可用 `--automatic` 返回自动结构导出。
 
 `archive bundle` 和 `archive combine` 按 `--page` 的输入顺序输出，每个原页只可选一次。可搜索合册保留页面图像和原归档的文字层。JSON 的 `continued_from_page` 即使在前一原页未选中时也给出其源页码。
