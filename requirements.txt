@@ -7,5 +7,6 @@ reportlab>=4.4,<6
 opencv-python-headless>=4.10,<6
 pypdf>=7,<8
 pypdfium2>=4.30,<6
+XlsxWriter>=3.2,<4
 qrcode>=8,<9
 pillow-heif>=1,<2
