@@ -10,7 +10,7 @@ import sys
 from tempfile import TemporaryDirectory
 
 from PIL import Image
-from batch_jobs import pending_indices
+from batch_jobs import pending_indices, probe_folder
 from archive_fields import FIELD_LABELS, detect_clauses, detect_fields, load_reviews, review_path
 from archive_redaction import create_sharing_copy, read_redaction_plan
 from archive_structure_review import load_structure_reviews, reviewed_structure, structure_review_path
@@ -24,6 +24,7 @@ from handout import HandoutOptions, sections_for
 from export_audit import document_assets
 from exports import image_regions, local_blocks, page_layout, sheet_caption_links
 from file_publish import publish_files
+from folder_batch import create_job, job_project, job_status, run_job, update_job
 from formula_export import confirmed_formulas, latex_source
 from illustrations import illustration_role, pixel_area
 from ocr_core import LocalOcr, Rect, TextKind, open_image
@@ -509,6 +510,33 @@ def validate_ir_command(args):
             **validate_ir(args.document, check_assets=not args.json_only)}
 
 
+def batch_command(args):
+    action = args.batch_action
+    if action == "preflight":
+        entries = probe_folder(args.folder, recursive=args.recursive)
+        data = {"items": [{"relative": item.relative,
+                           "status": "failed" if item.error else "duplicate" if item.duplicate_of else "ready",
+                           "size": item.key[1] if item.key else None,
+                           "duplicate_of": item.duplicate_of or None, "message": item.error}
+                          for item in entries]}
+    elif action == "init":
+        output = output_destinations({"job": (args.job, ".ocrbatch")}, (args.folder,))["job"]
+        data = create_job(args.folder, output, recursive=args.recursive, keep_duplicates=args.keep_duplicates,
+                          mode=args.mode, rotation=args.rotation)
+    elif action == "run":
+        progress = (lambda relative: print(f"OCR · {relative}", file=sys.stderr)) if args.progress else None
+        data = run_job(args.job, LocalOcr(), failed_only=args.failed_only, item_ids=args.item, progress=progress)
+    elif action == "update":
+        data = update_job(args.job)
+    elif action == "project":
+        inputs = (args.job, args.base) if args.base else (args.job,)
+        target = output_destinations({"project": (args.output, ".ocrproj")}, inputs)["project"]
+        data = job_project(args.job, target, base=args.base)
+    else:
+        data = job_status(args.job)
+    return {"schema_version": SCHEMA_VERSION, "command": "batch", "action": action, **data}
+
+
 def project_bundle_command(args):
     draft = read_project(args.project)
     result = export_project_bundle(args.output, bundle_template(args, "notes"), draft, scope=args.scope,
@@ -627,6 +655,29 @@ def archive_command(args):
 def build_parser():
     parser = ArgumentParser(description="本地 OCR 与文档交接工具")
     commands = parser.add_subparsers(dest="action", required=True)
+    batch = commands.add_parser("batch", help="预检文件夹、续跑任务及导出批次审计")
+    batch.set_defaults(run=batch_command)
+    jobs = batch.add_subparsers(dest="batch_action", required=True)
+    preview = jobs.add_parser("preflight", help="检查图片可读性和重复项")
+    initialize = jobs.add_parser("init", help="为文件夹建立新的 .ocrbatch 任务")
+    for command in (preview, initialize):
+        command.add_argument("folder", type=Path)
+        command.add_argument("--recursive", action="store_true", help="包含子文件夹")
+    initialize.add_argument("--job", type=Path, required=True)
+    initialize.add_argument("--keep-duplicates", action="store_true")
+    initialize.add_argument("--mode", choices=("mixed", "printed", "handwriting"), default="mixed")
+    initialize.add_argument("--rotation", choices=ROTATIONS, default="auto")
+    execute = jobs.add_parser("run", help="处理待办页或重试失败页")
+    execute.add_argument("--failed-only", action="store_true")
+    execute.add_argument("--item", type=int, action="append", default=[], help="重试指定失败编号，可重复")
+    execute.add_argument("--progress", action="store_true")
+    status = jobs.add_parser("status", help="输出完整状态和逐项审计 JSON")
+    update = jobs.add_parser("update", help="将文件夹新增图片追加到队列")
+    project = jobs.add_parser("project", help="将成功页另存为工作稿")
+    project.add_argument("--output", type=Path, required=True)
+    project.add_argument("--base", type=Path, help="保留已校对的旧工作稿，只追加本批新成功页")
+    for command in (execute, status, update, project):
+        command.add_argument("job", type=Path)
     ir = commands.add_parser("validate-ir", help="校验结构交换 JSON 与相对路径裁片")
     ir.add_argument("document", type=Path)
     ir.add_argument("--json-only", action="store_true", help="校验数据和路径格式，跳过读取 PNG")

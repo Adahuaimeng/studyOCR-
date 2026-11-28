@@ -18,6 +18,10 @@ __pycache__/
 /混合体.jpg
 /有函数图表.jpg
 *.ocrproj
+*.ocrbatch
+*.ocrbatch-journal
+*.ocrbatch-wal
+*.ocrbatch-shm
 *.ocrarchive
 *.ocrfields.json
 *.ocrstructure.json
