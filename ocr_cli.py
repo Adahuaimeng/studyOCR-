@@ -11,6 +11,7 @@ import sys
 from PIL import Image
 from batch_jobs import pending_indices
 
+from document_archive import build_archive, read_archive, restore_member, search_archive
 from document_preview import DocumentExport
 from document_source import SourcePage, coordinates as rectangle, source_document
 from handout import HandoutOptions, sections_for
@@ -490,6 +491,25 @@ def formulas(args):
     return result
 
 
+def archive_command(args):
+    result = {"schema_version": SCHEMA_VERSION, "command": "archive", "action": args.action}
+    if args.action == "create":
+        def progress(page, total):
+            print(f"archive-page {page} {total}", file=sys.stderr, flush=True)
+
+        data = build_archive(args.source, args.output, progress=progress if args.progress else None)
+        result.update(output=str(args.output.resolve()), pages=len(data["pages"]),
+                      original_sha256=data["original"]["sha256"],
+                      text_sources=[page["text_source"] for page in data["pages"]])
+    elif args.action == "search":
+        hits = search_archive(read_archive(args.archive), args.query)
+        result["hits"] = [{"page": hit.page, "text": hit.text, "bounds": rectangle(hit.bounds)} for hit in hits]
+    else:
+        restore_member(args.archive, args.output, original=args.action == "original")
+        result["output"] = str(args.output.resolve())
+    return result
+
+
 def build_parser():
     parser = ArgumentParser(description="本地 OCR 与文档交接工具")
     commands = parser.add_subparsers(dest="action", required=True)
@@ -548,6 +568,20 @@ def build_parser():
     equations.add_argument("--scope", choices=("current", "pages", "collection", "custom"), default="pages")
     equations.add_argument("--text-kind", choices=EXTRACTIONS, default="all")
     equations.set_defaults(run=formulas)
+    archive = commands.add_parser("archive", help="归档原件、可搜索 PDF 与页坐标")
+    actions = archive.add_subparsers(dest="action", required=True)
+    create_archive = actions.add_parser("create", help="从 PDF 或单张照片建立归档")
+    create_archive.add_argument("source", type=Path)
+    create_archive.add_argument("--output", type=Path, required=True)
+    create_archive.add_argument("--progress", action="store_true")
+    archive_search = actions.add_parser("search", help="搜索归档并返回原页坐标")
+    archive_search.add_argument("archive", type=Path)
+    archive_search.add_argument("query")
+    for action, label in (("original", "恢复原件"), ("pdf", "另存可搜索 PDF")):
+        extract = actions.add_parser(action, help=label)
+        extract.add_argument("archive", type=Path)
+        extract.add_argument("--output", type=Path, required=True)
+    archive.set_defaults(run=archive_command)
     for tool, run in ((scan, recognize), (retry_page, retry), (read, inspect), (change, edit),
                       (docs, export), (assets, figures), (confirm, confirm_objects)):
         tool.add_argument("--no-figures", action="store_true", help="跳过图表的自动检测")

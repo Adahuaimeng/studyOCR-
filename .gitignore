@@ -18,4 +18,5 @@ __pycache__/
 /混合体.jpg
 /有函数图表.jpg
 *.ocrproj
+*.ocrarchive
 !/tests/fixtures/v*.ocrproj

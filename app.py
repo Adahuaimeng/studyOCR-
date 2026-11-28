@@ -15,6 +15,7 @@ from PIL import Image, ImageTk
 
 from ai_ui import Assistant
 from app_paths import ASSETS, default_file_directory
+from archive_ui import ArchiveBuild, FILETYPES as ARCHIVE_FILETYPES, open_archive
 from batch_jobs import BatchJournal, folder_images, pending_indices, run_batch
 from document_preview import DocumentExport, prepare_document
 from export_page_ui import ExportPagesDialog
@@ -713,6 +714,10 @@ class Application:
                        self.recover_batch_button, self.organize_button):
             self.add_menu_button(batch_menu, button)
         file_menu.add_command(label="打开 Word / PDF 编辑", command=self.open_document)
+        archive_menu = tk.Menu(file_menu, tearoff=False)
+        file_menu.add_cascade(label="可搜索归档", menu=archive_menu)
+        archive_menu.add_command(label="新建归档…", command=self.create_archive)
+        archive_menu.add_command(label="打开归档…", command=self.browse_archive)
         file_menu.add_command(label="导出学生版与教师版…", command=self.open_worksheet)
         file_menu.add_command(label="导出已确认公式为 LaTeX…", command=self.export_formulas)
         file_menu.add_separator()
@@ -2292,6 +2297,37 @@ class Application:
     def open_worksheet(self, *, notebook=False):
         if not self.busy:
             WorksheetDialog(self, ImagePreview, notebook=notebook)
+
+    def create_archive(self):
+        if self.busy or self.document_job:
+            return
+        source = filedialog.askopenfilename(
+            parent=self.root, title="选择归档原件", initialdir=default_file_directory(),
+            filetypes=[("PDF 或单张图片", "*.pdf *.jpg *.jpeg *.png *.tif *.tiff *.bmp *.webp")])
+        if not source:
+            return
+        path = Path(source)
+        target = filedialog.asksaveasfilename(parent=self.root, title="保存归档", initialdir=path.parent,
+                                              initialfile=path.stem + ".ocrarchive",
+                                              defaultextension=".ocrarchive", filetypes=ARCHIVE_FILETYPES,
+                                              confirmoverwrite=False)
+        if target:
+            destination = Path(target)
+            if destination.suffix.lower() != ".ocrarchive" or destination.exists() or destination.is_symlink():
+                messagebox.showerror("建立归档", "请使用新的 .ocrarchive 文件名", parent=self.root)
+                return
+            try:
+                ArchiveBuild(self.root, path, destination, ImagePreview)
+            except OSError as error:
+                messagebox.showerror("建立归档", str(error), parent=self.root)
+
+    def browse_archive(self):
+        if self.busy or self.document_job:
+            return
+        path = filedialog.askopenfilename(parent=self.root, title="打开可搜索归档", filetypes=ARCHIVE_FILETYPES,
+                                          initialdir=default_file_directory())
+        if path:
+            open_archive(self.root, Path(path), ImagePreview)
 
     def jump_to_selection(self):
         selected = self.clips.curselection()
