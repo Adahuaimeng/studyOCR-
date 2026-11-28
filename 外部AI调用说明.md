@@ -118,6 +118,26 @@ Agent 可按识别结果修订文字或类别。把以下 JSON 保存为 `修改
 - `retry --unfinished --output 新工作稿.ocrproj` 仅处理未识别页和失败页。结果的 `retry_summary` 包含处理数量和逐页失败详情。
 - 用 `export --pdf-style photo --pdf-dpi 150` 生成照片分享版。省略 `--pdf-dpi` 时保留原分辨率。新版能读取旧版工作稿。包含去重图片引用或新增对象格式的工作稿需要新版读取。
 
+### 文件夹批任务
+
+```powershell
+& $ocr batch preflight '.\题页' --recursive
+& $ocr batch init '.\题页' --recursive --job '.\任务.ocrbatch'
+& $ocr batch run '.\任务.ocrbatch' --progress
+& $ocr batch status '.\任务.ocrbatch'
+& $ocr batch run '.\任务.ocrbatch' --failed-only --item 4
+& $ocr batch project '.\任务.ocrbatch' --output '.\首批.ocrproj'
+& $ocr batch update '.\任务.ocrbatch'
+& $ocr batch run '.\任务.ocrbatch'
+& $ocr batch project '.\任务.ocrbatch' --base '.\已校对.ocrproj' --output '.\增量合并.ocrproj'
+```
+
+- `preflight` 给出文件的相对路径、像素尺寸、重复来源或失败原因。默认检查当前文件夹，`--recursive` 包含子文件夹。批任务按解析后的 RGB 像素跳过相同图片，`init --keep-duplicates` 可改为保留并标记。不同目录中的同名图片按相对路径各自排队。
+- `run` 每页独立提交。进程退出后再次运行即可处理待办项。正在处理但尚未提交的页会从该页开始。用 `--failed-only` 重试失败队列，可重复传 `--item` 指定编号。读取 `counts.failed` 或逐项 `status` 判断有没有失败页。单页失败会记录原因，批命令完成时仍返回退出码 0。
+- `update` 仅追加新路径。已完成文件的内容变化会记录在审计里，先前结果保留。需要把变化后的文件另识为新页时，可换个相对文件名再执行 `update`。修复原失败路径后直接重试即可。
+- `status` 输出每项状态、已提交的尝试次数、完成页 ID 和 UTC 审计事件。`project` 将成功页写入新的工作稿，使用 `--base` 时按页 ID 保留旧稿中的文字校对、结构和选页，只追加缺少的成功页。可以接着用 `export` 生成 Word 或 PDF。
+- `.ocrbatch` 含识别数据及来源目录，供本机续跑。跨目录整理或分享时可使用另存的 `.ocrproj`。批任务仍遵循单份工作稿的 200 页和 2.5 亿像素上限。
+
 讲义的 `blocks[].role` 可包含 `list_item`（编号知识点）与 `callout_label`（栏目提示）。正文的源行和 `line_id` 校对协议保持兼容。桌面为页面设置的讲义标题随工作稿提供给导出器。按类别导出导致大量文字被排除时，`layout_checks` 给出 `content_filtered`，包含纳入、排除行数及因筛选而省略的来源。照片 PDF 保留原图。
 
 `inspect --document-flow` 可在原有 JSON v1 结果后附加 A4 讲义文档流。行内片段按正文读取顺序列出，并使用原图 `bounds` 和现有 `line_ids` 定位来源。状态 `confirmed` 表示已核对且有可编辑的公式结构，`text_only` 表示目前作为可搜索文字，`needs_review` 表示待对照原图，`text` 表示普通正文。识别置信度是源 OCR 行的分数。一个确认选区包含多段时，片段共用该选区坐标。
