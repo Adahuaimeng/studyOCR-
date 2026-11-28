@@ -31,6 +31,43 @@ class CellDialog(simpledialog.Dialog):
         return True
 
 
+class WorkbookDialog(simpledialog.Dialog):
+    def __init__(self, parent, entries, active):
+        self.entries = entries
+        self.active = active
+        super().__init__(parent, "选择工作簿中的表")
+
+    def body(self, parent):
+        ttk.Label(parent, text="勾选要导出的表，每张表占一个工作表。").pack(anchor="w")
+        panel = ttk.Frame(parent)
+        panel.pack(fill="both", expand=True, pady=(5, 0))
+        self.list = tk.Listbox(panel, selectmode="multiple", exportselection=False, width=58,
+                               height=min(14, max(4, len(self.entries))))
+        scroll = ttk.Scrollbar(panel, orient="vertical", command=self.list.yview)
+        scroll.pack(side="right", fill="y")
+        self.list.configure(yscrollcommand=scroll.set)
+        self.list.pack(side="left", fill="both", expand=True)
+        for index, (key, table) in enumerate(self.entries):
+            _, rotation, force_ocr = key
+            source = "重读图像" if force_ocr else "本地 OCR" if table.source == "ocr" else "PDF 文字层"
+            self.list.insert("end", f"第 {table.page} 页 · 表 {table.number} · "
+                             f"{table.rows}×{table.columns} · {source} · {rotation}°")
+            if key == self.active.get(table.page):
+                self.list.selection_set(index)
+        return self.list
+
+    def validate(self):
+        tables = tuple(self.entries[i][1] for i in self.list.curselection())
+        if not tables:
+            messagebox.showinfo("选择表格", "请至少勾选一张表。", parent=self)
+            return False
+        if len({(table.page, table.number) for table in tables}) != len(tables):
+            messagebox.showinfo("选择表格", "同一页的同一张表只能选择一个识别版本。", parent=self)
+            return False
+        self.result = tables
+        return True
+
+
 class ArchiveTables(ttk.Frame):
     def __init__(self, parent, view):
         super().__init__(parent, padding=5)
@@ -40,6 +77,7 @@ class ArchiveTables(ttk.Frame):
         self.future = None
         self.work_page = 0
         self.cache = {}
+        self.active = {}
         self.tables = ()
 
         tools = ttk.Frame(self)
@@ -58,6 +96,9 @@ class ArchiveTables(ttk.Frame):
         self.choice = ttk.Combobox(actions, state="readonly", width=19)
         self.choice.pack(side="left", fill="x", expand=True)
         self.choice.bind("<<ComboboxSelected>>", lambda event: self.show_grid(locate=True))
+        self.workbook = ttk.Button(actions, text="合并 XLSX…", command=self.export_workbook)
+        self.workbook.pack(side="right", padx=(3, 0))
+        self.workbook.state(["disabled"])
         for label, suffix in (("XLSX", ".xlsx"), ("CSV", ".csv")):
             ttk.Button(actions, text=label, width=5,
                        command=lambda suffix=suffix: self.export(suffix)).pack(side="right", padx=(3, 0))
@@ -88,6 +129,7 @@ class ArchiveTables(ttk.Frame):
             self.show_tables(self.cache[self.key])
             return
         self.scan.state(["disabled"])
+        self.workbook.state(["disabled"])
         self.status.set(f"正在识别第 {self.work_page} 页的有框表格…")
         self.future = self.executor.submit(extract_tables, self.view.source, (self.work_page,),
                                            rotation=self.key[1], force_ocr=self.key[2], engine=self.engine)
@@ -103,12 +145,18 @@ class ArchiveTables(ttk.Frame):
             self.cache[self.key] = future.result()
         except Exception as error:
             self.status.set(f"识别失败 · {error}")
+            if any(self.cache.values()):
+                self.workbook.state(["!disabled"])
             return
         self.displayed_key = self.key
         self.show_tables(self.cache[self.key])
 
     def show_tables(self, tables):
         self.tables = tables
+        if tables:
+            self.active[tables[0].page] = self.displayed_key
+        if any(self.cache.values()):
+            self.workbook.state(["!disabled"])
         self.choice.configure(values=tuple(f"第 {t.page} 页 · 表 {t.number}" for t in tables))
         if tables:
             self.choice.current(0)
@@ -176,6 +224,17 @@ class ArchiveTables(ttk.Frame):
         if table is None or self.future is not None:
             return
         name = f"{self.view.path.stem}_第{table.page}页_表{table.number}{suffix}"
+        self.save_tables((table,), name, suffix)
+
+    def export_workbook(self):
+        if self.future is not None:
+            return
+        entries = sorted(((key, table) for key, tables in self.cache.items() for table in tables),
+                         key=lambda entry: (entry[1].page, entry[1].number, entry[0]))
+        if entries and (tables := WorkbookDialog(self, entries, self.active).result):
+            self.save_tables(tables, f"{self.view.path.stem}_汇总.xlsx", ".xlsx")
+
+    def save_tables(self, tables, name, suffix):
         path = filedialog.asksaveasfilename(parent=self, initialfile=name, defaultextension=suffix,
                                             filetypes=[(suffix[1:].upper(), "*" + suffix)], confirmoverwrite=False)
         if not path:
@@ -185,12 +244,12 @@ class ArchiveTables(ttk.Frame):
             messagebox.showerror("导出表格", f"文件扩展名需要是 {suffix}", parent=self)
             return
         try:
-            export_tables((table,), xlsx=path if suffix == ".xlsx" else None,
+            export_tables(tables, xlsx=path if suffix == ".xlsx" else None,
                           csv_path=path if suffix == ".csv" else None)
         except (OSError, ValueError) as error:
             messagebox.showerror("导出失败", str(error), parent=self)
         else:
-            self.status.set(f"已导出 · {path.name}")
+            self.status.set(f"已导出 {len(tables)} 张表 · {path.name}")
 
     def destroy(self):
         self.executor.shutdown(wait=False, cancel_futures=True)
