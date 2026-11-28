@@ -68,3 +68,7 @@ python -X utf8 -m tests.question_boundary_acceptance --font C:/Windows/Fonts/msy
 ## 页序与分册验收
 
 执行 `python -m tests.page_order_benchmark "测试图片" --output 验收结果.json`，以工作区现有文档渲染 10 批排序样本。页脚用本地 OCR 读取，拍摄时间用写入 EXIF 的模拟值。该脚本逐批检查完整建议页序、去除指定页、手动换序及切分结果。可用 `--project` 另存首批试用工作稿。
+
+## Markdown 和 JSON 导出验收
+
+用 `python -m unittest tests.test_structured_export -v` 核对自选页序、已确认公式、Markdown 表与单元格裁片，并验证整目录移动、模板重跑、脚注、原图关联和错题本模式。实际长文档可用 Agent 的 `archive bundle` 重跑，与 PDF 原页像素和输出文件逐一对照。

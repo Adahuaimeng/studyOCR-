@@ -205,6 +205,19 @@ Agent 可按识别结果修订文字或类别。把以下 JSON 保存为 `修改
 
 `pages` 列出工作稿中的页面 ID 和排序线索。每种证据给出的 ID 顺序在 `orders` 中，`recommended` 是优先建议。`conflicts` 列出读到多个页码、重复及线索矛盾等情况。该命令返回当前已保存的自选页序 `current_custom_order`，供调用者比较。用桌面确认和保存页序后，可用现有 `export --scope custom` 合册。
 
+## 导出 Markdown、JSON 和原图裁片
+
+```powershell
+& $ocr bundle .\练习.ocrproj --scope custom --preset notes --output .\练习笔记
+& $ocr bundle .\练习.ocrproj --scope notebook --preset notes --output .\错题本
+& $ocr archive bundle .\论文.ocrarchive --all --preset research --output .\论文笔记
+& $ocr archive bundle .\报告.ocrarchive --page 3 --page 4 --template .\配置.json --output .\报告摘录
+```
+
+输出目录需要使用新名称。可迁移整个文件夹，Markdown、JSON 和裁片引用均可继续使用。`document.json` 的 `schema_version` 为 1，`pages[].blocks` 保持阅读顺序。`source_page` 从 1 起算。`bounds` 对应屏幕显示方向下的整页，`input_bounds` 对应初始输入方向。坐标按左上角起算。归档题注和续表可通过 `target` 与 `continued_from` 查找同一导出里的块。对跨页关联可多选一页，以把被引用的上一页一起导出。
+
+`template.json` 使用 `version` 1，`preset` 可为 `research`、`notes` 或 `report`。可配置 `title` 字符串及 `page_headings`、`source_markers`、`include_running` 布尔值。重跑时沿用相同来源、选页与提取参数，并用 `--template` 读取保存的配置。归档默认使用已保存的结构复核，可用 `--automatic` 返回自动结构导出。
+
 - `source_id` 是工作稿页面 ID，`sheet_name` 可为错题选区名称。`bounds` 是软件当前显示方向下的整页坐标，`input_bounds` 是图片导入并应用初始显示方向后、软件旋转前的坐标。两者均为 `[left, top, right, bottom]` 像素矩形。
 - `block_id` 用于关联同一页上的文字行、原生对象和生成块。文字或类别校对、保存重开、软件旋转以及切换导出预设时，原图范围相同的来源可继续关联。重新识别改变原图区间，或手动拆并改变边界时，新的块可能得到新的 ID。发送修改仍使用最近一次 `inspect` 返回的 `line_id`，已有校对协议继续有效。
 - `lines` 与 `objects` 表示当前范围内外可核对的文字与原生对象，其中 `state` 区分人工确认与识别结果，原生对象用 `in_scope` 标识有无落在当前识别范围。`ocr_text` 可保留首次修改前的 OCR，人工补录或历史稿没有原始证据时允许为空。`suggestions` 是结构候选，`suppressed_ocr` 是重识别时被人工确认覆盖的候选，`inactive_confirmations` 是留在工作稿中的选区外确认。
