@@ -16,6 +16,7 @@ from offline import MODELS
 rapidocr = Path(find_spec("rapidocr").origin).parent
 models = [(rapidocr / "models" / name, "rapidocr/models") for name in MODELS]
 datas = [
+    (str(project / "schemas" / "studyocr-document-v1.schema.json"), "schemas"),
     (project / "外部AI调用说明.md", "."),
     (assets / "StudyOCR.ico", "assets"),
     (assets / "NotoSansSC.ttf", "assets"),
@@ -28,6 +29,7 @@ for file, _ in datas:
 datas = [(str(file), destination) for file, destination in datas]
 datas += collect_data_files("rapidocr", includes=["config.yaml", "default_models.yaml", "**/*.txt"])
 datas += collect_data_files("pypdfium2_raw", includes=["version.json"])
+datas += collect_data_files("jsonschema_specifications")
 datas += copy_metadata("rapidocr")
 datas += copy_metadata("onnxruntime")
 
