@@ -17,7 +17,7 @@ from ai_ui import Assistant
 from app_paths import ASSETS, default_file_directory
 from archive_ui import ArchiveBuild, ArchiveView, FILETYPES as ARCHIVE_FILETYPES, open_archive
 from batch_jobs import BatchJournal, folder_images, pending_indices, run_batch
-from document_preview import DocumentExport, prepare_document
+from document_preview import DocumentExport, prepare_document, publish_document_volumes
 from export_page_ui import ExportPagesDialog
 from exports import covers, export_path, image_regions, local_blocks, page_layout, sheet_caption_links
 from file_publish import publish_files
@@ -720,6 +720,10 @@ class Application:
         archive_menu.add_command(label="打开归档…", command=self.browse_archive)
         file_menu.add_command(label="导出学生版与教师版…", command=self.open_worksheet)
         file_menu.add_command(label="导出已确认公式为 LaTeX…", command=self.export_formulas)
+        volumes = tk.Menu(file_menu, tearoff=False)
+        file_menu.add_cascade(label="分册导出", menu=volumes)
+        volumes.add_command(label="分册导出 PDF…", command=lambda: self.export_volumes(".pdf"))
+        volumes.add_command(label="分册导出 Word…", command=lambda: self.export_volumes(".docx"))
         file_menu.add_separator()
         file_menu.add_command(label="退出", command=self.close)
         for button in (self.edit_button, self.label_button, self.assume_printed, self.split_button,
@@ -1014,7 +1018,10 @@ class Application:
 
     def add_capture(self, source, image, *, activate=True, notify=True):
         self.capture_count += 1
-        stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        now = datetime.now().astimezone()
+        stamp = now.strftime("%Y%m%d_%H%M%S")
+        if source == "摄像头":
+            image.info.setdefault("capture_at", now.isoformat())
         return self.add_page_image(f"{source}_{stamp}_{self.capture_count:03d}.jpg", image,
                                    activate=activate, notify=notify)
 
@@ -2491,6 +2498,33 @@ class Application:
         self.update_buttons()
         return True
 
+    def export_volumes(self, suffix):
+        if self.busy or not self.draft.pages:
+            return
+        pages = self.draft.document_pages()
+        by_id = {page.id: page for page in pages}
+        initial = tuple(key for key in self.draft.export_order if key in by_id)
+        groups = ExportPagesDialog(self.root, pages, initial, volumes=True).result
+        if not groups:
+            return
+        selected = tuple(by_id[key] for group in groups for key in group)
+        spec = self.document_options(suffix, selected_pages=selected)
+        if spec is None:
+            messagebox.showinfo("分册导出", "请先识别所选页面。需要保留整页照片时，可选择照片版 PDF。", parent=self.root)
+            return
+        folder = filedialog.askdirectory(title="选择分册保存目录", mustexist=True, parent=self.root)
+        if folder:
+            try:
+                self.root.configure(cursor="watch")
+                self.root.update_idletasks()
+                outputs = publish_document_volumes(spec, groups, Path(folder), protects_source=self.draft.protects_source)
+            except Exception as error:
+                messagebox.showerror("分册导出失败", str(error), parent=self.root)
+            else:
+                self.status.set(f"已保存 {len(outputs)} 册 · {folder}")
+            finally:
+                self.root.configure(cursor="")
+
     def set_page_handout_title(self):
         if not self.page or self.busy:
             return
@@ -2537,17 +2571,25 @@ class Application:
             return ready
         return spec
 
-    def document_options(self, suffix):
+    def document_options(self, suffix, *, selected_pages=None):
         mode = Extraction(self.extraction.get())
-        collection = self.target.get() == COLLECTION
-        all_pages = self.target.get() == ALL_PAGES
-        custom = self.target.get() == CUSTOM_PAGES
+        collection = selected_pages is None and self.target.get() == COLLECTION
+        all_pages = selected_pages is None and self.target.get() == ALL_PAGES
+        custom = selected_pages is not None or self.target.get() == CUSTOM_PAGES
         original = self.pdf_style.get() == ORIGINAL_PDF
         scope = {COLLECTION: "collection", ALL_PAGES: "pages", CUSTOM_PAGES: "custom"}.get(self.target.get(), "current")
-        try:
-            sheets = self.draft.document_sheets(scope, full_photo=custom and suffix == ".pdf" and original)
-        except ValueError:
-            return None
+        if selected_pages is None:
+            try:
+                sheets = self.draft.document_sheets(scope, full_photo=custom and suffix == ".pdf" and original)
+            except ValueError:
+                return None
+        elif suffix == ".pdf" and original:
+            sheets = tuple(page.photo_sheet() for page in selected_pages)
+        else:
+            if any(page.scan is None or (page.quality and page.quality.get("status") == "error")
+                   for page in selected_pages):
+                return None
+            sheets = tuple(page.export_sheet() for page in selected_pages)
         if not sheets:
             return None
         title = "错题集" if collection else "学习讲义" if all_pages else "自选讲义" if custom else Path(self.page.name).stem

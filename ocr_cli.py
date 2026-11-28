@@ -28,6 +28,7 @@ from formula_export import confirmed_formulas, latex_source
 from illustrations import illustration_role, pixel_area
 from ocr_core import LocalOcr, Rect, TextKind, open_image
 from ocr_quality import ROTATIONS, quality_result, recognize_page
+from page_order import order_suggestion
 from page_structure import text_blocks
 from question_regions import question_data
 from study_notebook import notebook_entry_data
@@ -497,6 +498,18 @@ def formulas(args):
     return result
 
 
+def page_order_command(args):
+    draft = read_project(args.project)
+    pages = draft.document_pages()
+    report = order_suggestion(pages)
+    return {"schema_version": SCHEMA_VERSION, "command": "page-order",
+            "pages": [{**asdict(item), "number": index, "name": page.name} for index, (item, page)
+                      in enumerate(zip(report.evidence, pages), 1)],
+            "orders": report.orders, "recommended": report.recommended, "conflicts": report.conflicts,
+            "current_custom_order": tuple(page_id for page_id in draft.export_order
+                                          if any(page.id == page_id for page in pages))}
+
+
 def archive_table_command(args, result):
     data = read_archive(args.archive)
     pages = tuple(dict.fromkeys(args.page or (1,)))
@@ -577,6 +590,9 @@ def archive_command(args):
 def build_parser():
     parser = ArgumentParser(description="本地 OCR 与文档交接工具")
     commands = parser.add_subparsers(dest="action", required=True)
+    order = commands.add_parser("page-order", help="检查工作稿的页序建议和线索冲突")
+    order.add_argument("project", type=Path)
+    order.set_defaults(run=page_order_command)
     scan = commands.add_parser("recognize", help="识别图片并输出 JSON，可另存工作稿")
     scan.add_argument("images", type=Path, nargs="+")
     scan.add_argument("--region", type=int, nargs=4, metavar=("LEFT", "TOP", "RIGHT", "BOTTOM"))
