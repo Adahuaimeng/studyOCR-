@@ -55,3 +55,5 @@ python -X utf8 -m tests.question_boundary_acceptance --font C:/Windows/Fonts/msy
 用 `python -m unittest tests.test_worksheet -v` 核对学生版和教师版的 Word、PDF、题序与图表。用例检查正文、PDF 搜索文字、内嵌图片、附带数据，以及答案区域与文字同一行、压到图表或位于旋转拆分页时的提示。桌面在预览中逐题核对后成对导出，另用一题故意让图表跨到答案区，验证可回原图以及教师版仍可单独导出。
 
 用 `python -m unittest tests.test_formula_export -v` 检查已确认公式的 OMML、LaTeX、自选页序及坐标。公式识别的本地试验及独立候选环境见 [本地公式试验报告](../本地公式试验报告.md)。
+
+用 `python -m unittest tests.test_document_archive -v` 检查原件字节恢复、归档页序、签章颜色、混合文字层与原页搜索坐标。损坏成员应在写出目标之前失败。桌面打开实际归档，搜索短语，双击后应显示匹配页并框出原文行。实拍验收按源文件、页尺寸、嵌入图像和归档 PDF 搜索词逐项比对。
