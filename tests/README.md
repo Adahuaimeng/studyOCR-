@@ -57,3 +57,6 @@ python -X utf8 -m tests.question_boundary_acceptance --font C:/Windows/Fonts/msy
 用 `python -m unittest tests.test_formula_export -v` 检查已确认公式的 OMML、LaTeX、自选页序及坐标。公式识别的本地试验及独立候选环境见 [本地公式试验报告](../本地公式试验报告.md)。
 
 用 `python -m unittest tests.test_document_archive -v` 检查原件字节恢复、归档页序、签章颜色、混合文字层与原页搜索坐标。损坏成员应在写出目标之前失败。桌面打开实际归档，搜索短语，双击后应显示匹配页并框出原文行。实拍验收按源文件、页尺寸、嵌入图像和归档 PDF 搜索词逐项比对。
+## 有框表格专项验收
+
+可用可选的本地开发依赖 PyMuPDF 和 apted，执行 `python -m tests.archive_table_benchmark "测试图片" --output 验收结果.json`。脚本以样本目录的 `_tables.json` 定位有矢量线及有效文字层的合同和工程表，通过独立 PDF 矢量线与字符位置生成对照。结构分数采用结构型 TEDS，未找到的表得零分。单元格文字按归一化完整值及证据范围比较。扫描样本的金额和结构需另行对照原页。

@@ -161,6 +161,14 @@ Agent 可按识别结果修订文字或类别。把以下 JSON 保存为 `修改
 
 `archive clauses` 输出按页序排列的条款标题、层级、页码和像素矩形。归档像素坐标均从原页左上角起算。
 
+```powershell
+& $ocr archive tables .\工程清单.ocrarchive --page 3 --page 4 --xlsx .\工程清单.xlsx
+& $ocr archive tables .\工程清单.ocrarchive --page 3 --table 1 --csv .\第3页表1.csv
+& $ocr archive tables .\扫描件.ocrarchive --page 1 --rotation 270 --ocr
+```
+
+`archive tables` 从归档原件读取有框表格。可省略输出文件参数只取 JSON。页码、表序号、单元格行号和列号均从 1 起算。每个单元格包括文本、`rowspan`、`colspan` 和归档原页的像素矩形。旋转角度按顺时针计，坐标仍对应原件。扫描件的输出附带复核提示。CSV 的合并格仅保留左上格内容，可能被电子表格程序执行的文本会加单引号。JSON 里的 `text` 保存识别原值。
+
 - `source_id` 是工作稿页面 ID，`sheet_name` 可为错题选区名称。`bounds` 是软件当前显示方向下的整页坐标，`input_bounds` 是图片导入并应用初始显示方向后、软件旋转前的坐标。两者均为 `[left, top, right, bottom]` 像素矩形。
 - `block_id` 用于关联同一页上的文字行、原生对象和生成块。文字或类别校对、保存重开、软件旋转以及切换导出预设时，原图范围相同的来源可继续关联。重新识别改变原图区间，或手动拆并改变边界时，新的块可能得到新的 ID。发送修改仍使用最近一次 `inspect` 返回的 `line_id`，已有校对协议继续有效。
 - `lines` 与 `objects` 表示当前范围内外可核对的文字与原生对象，其中 `state` 区分人工确认与识别结果，原生对象用 `in_scope` 标识有无落在当前识别范围。`ocr_text` 可保留首次修改前的 OCR，人工补录或历史稿没有原始证据时允许为空。`suggestions` 是结构候选，`suppressed_ocr` 是重识别时被人工确认覆盖的候选，`inactive_confirmations` 是留在工作稿中的选区外确认。
