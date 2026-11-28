@@ -1,12 +1,17 @@
 """Inspect and correct the order, roles and associations of archive blocks."""
 
 from dataclasses import replace
+from pathlib import Path
+from types import SimpleNamespace
 import tkinter as tk
-from tkinter import messagebox, simpledialog, ttk
+from tkinter import filedialog, messagebox, simpledialog, ttk
 
 from archive_fields_ui import table
 from archive_structure import ROLES
 from archive_structure_review import decision, load_structure_reviews, reviewed_structure, save_structure_reviews, structure_review_path
+from document_archive import combine_archive_pdf
+from export_page_ui import ExportPagesDialog
+from study import PdfOrigin
 from structured_export import export_archive_bundle
 from structured_export_ui import BundleDialog, select_destination
 
@@ -64,6 +69,7 @@ class ArchiveStructure(ttk.Frame):
         self.pending = None
         self.pages = {}
         self.page = None
+        self.export_order = ()
         self.load_error = ""
         try:
             self.saved = load_structure_reviews(self.path, view.data)
@@ -75,13 +81,18 @@ class ArchiveStructure(ttk.Frame):
         top.pack(fill="x", pady=(0, 4))
         self.analyze = ttk.Button(top, text="分析当前页", command=self.start)
         self.analyze.pack(side="left")
-        ttk.Button(top, text="导出 Markdown…", command=self.export_bundle).pack(side="left", padx=3)
+        export = ttk.Menubutton(top, text="导出…")
+        export.pack(side="left", padx=3)
+        menu = tk.Menu(export, tearoff=False)
+        menu.add_command(label="Markdown 和 JSON…", command=self.export_bundle)
+        menu.add_command(label="合册为可搜索 PDF…", command=self.export_combined_pdf)
+        export.configure(menu=menu)
         self.save_button = ttk.Button(top, text="保存结构复核", command=self.save)
         self.save_button.pack(side="right")
         tools = ttk.Frame(self)
         tools.pack(fill="x", pady=(0, 4))
         for name, command in (("上移", lambda: self.move(-1)), ("下移", lambda: self.move(1)),
-                              ("校订…", self.edit), ("查看关联", self.link)):
+                              ("移至…", self.move_to), ("校订…", self.edit), ("查看关联", self.link)):
             ttk.Button(tools, text=name, command=command).pack(side="left", padx=(0, 3))
         self.note = tk.StringVar(value=self.load_error or "分析后可按顺序逐项核对，双击回原页。")
         ttk.Label(self, textvariable=self.note, wraplength=370).pack(anchor="w")
@@ -170,12 +181,22 @@ class ArchiveStructure(ttk.Frame):
 
     def move(self, offset):
         if (item := self.selected()) and not self.pending:
-            items = list(self.page.blocks)
-            index = items.index(item)
-            target = index + offset
-            if 0 <= target < len(items):
-                items[index], items[target] = items[target], items[index]
-                self.change(items, item.id)
+            self.place(item, self.page.blocks.index(item) + offset)
+
+    def move_to(self):
+        if (item := self.selected()) and not self.pending:
+            index = simpledialog.askinteger("调整阅读顺序", "输入该条目的新序号", parent=self,
+                                            initialvalue=self.page.blocks.index(item) + 1,
+                                            minvalue=1, maxvalue=len(self.page.blocks))
+            if index is not None:
+                self.place(item, index - 1)
+
+    def place(self, item, index):
+        items = list(self.page.blocks)
+        if 0 <= index < len(items) and items[index] != item:
+            items.remove(item)
+            items.insert(index, item)
+            self.change(items, item.id)
 
     def edit(self):
         item = self.selected()
@@ -220,11 +241,18 @@ class ArchiveStructure(ttk.Frame):
         selection = BundleDialog(self, "research", archive=True).result
         if selection is None:
             return
-        template, every_page = selection
+        template, scope = selection
+        if scope == "custom":
+            pages = self.choose_pages()
+            if not pages:
+                return
+        elif scope == "all":
+            pages = tuple(range(1, len(self.view.data["pages"]) + 1))
+        else:
+            pages = (self.view.number,)
         target = select_destination(self, "StudyOCR-结构文档")
         if target is None:
             return
-        pages = tuple(range(1, len(self.view.data["pages"]) + 1)) if every_page else (self.view.number,)
         try:
             self.configure(cursor="watch")
             self.update_idletasks()
@@ -233,6 +261,45 @@ class ArchiveStructure(ttk.Frame):
             messagebox.showerror("结构文档导出失败", str(error), parent=self)
         else:
             self.note.set(f"已导出 Markdown 和 JSON · {result['pages']} 页 · {result['assets']} 张裁片")
+        finally:
+            self.configure(cursor="")
+
+    def choose_pages(self):
+        total = len(self.view.data["pages"])
+        name = self.view.data["original"]["name"]
+        pages = tuple(SimpleNamespace(id=str(number), name=f"第 {number} 页",
+                                      pdf_origin=PdfOrigin(name, number, total, 72, "archive"),
+                                      scan=None, split_origin=None, capture_at="", duplicate=False)
+                      for number in range(1, total + 1))
+        label = {"embedded": "原有文字层", "ocr": "本地 OCR", "empty": "无文字"}
+
+        def status(page):
+            return label[self.view.data["pages"][int(page.id) - 1]["text_source"]]
+
+        selected = ExportPagesDialog(self, pages, tuple(map(str, self.export_order)), status_for=status).result
+        if selected:
+            self.export_order = tuple(map(int, selected))
+            return self.export_order
+        return ()
+
+    def export_combined_pdf(self):
+        if self.pending or self.view.tables.future is not None:
+            return
+        if not (pages := self.choose_pages()):
+            return
+        name = filedialog.asksaveasfilename(parent=self, title="另存合册 PDF", defaultextension=".pdf",
+                                           initialfile="可搜索合册.pdf", filetypes=[("PDF", "*.pdf")],
+                                           confirmoverwrite=False)
+        if not name:
+            return
+        try:
+            self.configure(cursor="watch")
+            self.update_idletasks()
+            result = combine_archive_pdf(self.view.path, pages, Path(name))
+        except Exception as error:
+            messagebox.showerror("PDF 合册失败", str(error), parent=self)
+        else:
+            self.note.set(f"已保存可搜索合册 · {result['pages']} 页")
         finally:
             self.configure(cursor="")
 

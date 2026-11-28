@@ -17,7 +17,7 @@ from archive_structure_review import load_structure_reviews, reviewed_structure,
 from archive_table_export import export_tables
 from archive_tables import extract_tables
 
-from document_archive import build_archive, read_archive, restore_member, search_archive
+from document_archive import build_archive, combine_archive_pdf, read_archive, restore_member, search_archive
 from document_preview import DocumentExport
 from document_source import SourcePage, coordinates as rectangle, source_document
 from handout import HandoutOptions, sections_for
@@ -578,6 +578,8 @@ def archive_command(args):
         result["clauses"] = [asdict(item) for item in detect_clauses(read_archive(args.archive))]
     elif args.action == "tables":
         archive_table_command(args, result)
+    elif args.action == "combine":
+        result.update(combine_archive_pdf(args.archive, args.page, args.output))
     elif args.action == "bundle":
         data = read_archive(args.archive)
         pages = tuple(range(1, len(data["pages"]) + 1)) if args.all else tuple(args.page or (1,))
@@ -715,10 +717,14 @@ def build_parser():
     archive_bundle = actions.add_parser("bundle", help="从归档导出 Markdown、JSON 和裁片目录")
     archive_bundle.add_argument("archive", type=Path)
     selection = archive_bundle.add_mutually_exclusive_group()
-    selection.add_argument("--page", action="append", type=int, help="可多次指定，默认第 1 页")
+    selection.add_argument("--page", action="append", type=int, help="可按导出顺序多次指定，默认第 1 页")
     selection.add_argument("--all", action="store_true")
     archive_bundle.add_argument("--automatic", action="store_true", help="使用自动结构候选")
     add_bundle_options(archive_bundle)
+    combine = actions.add_parser("combine", help="按指定原页序生成可搜索合册 PDF")
+    combine.add_argument("archive", type=Path)
+    combine.add_argument("--page", action="append", type=int, required=True, help="按导出顺序指定页码，可重复此选项")
+    combine.add_argument("--output", type=Path, required=True)
     redact = actions.add_parser("redact", help="用指定像素框另存不可搜索的纯图像脱敏 PDF")
     redact.add_argument("archive", type=Path)
     redact.add_argument("--regions", type=Path, required=True, help="绑定原件 SHA-256 的 JSON 区域清单")

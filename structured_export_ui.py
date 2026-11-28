@@ -28,10 +28,11 @@ class BundleDialog(simpledialog.Dialog):
         for row, (label, option) in enumerate((("插入页标题", self.headings), ("Markdown 显示来源坐标", self.positions),
                                               ("保留页眉页脚", self.running)), 2):
             ttk.Checkbutton(parent, text=label, variable=option).grid(row=row, column=1, columnspan=2, sticky="w")
-        self.every_page = tk.BooleanVar(self)
+        self.scope = ttk.Combobox(parent, state="readonly", values=("当前页", "整个归档", "自选页序"), width=14)
+        self.scope.current(0)
         if self.archive:
-            ttk.Checkbutton(parent, text="导出整个归档", variable=self.every_page).grid(
-                row=5, column=1, sticky="w", pady=(3, 0))
+            ttk.Label(parent, text="导出范围").grid(row=5, column=0, sticky="w", pady=(3, 0))
+            self.scope.grid(row=5, column=1, sticky="w", pady=(3, 0))
         self.show(default_template(self.suggested))
         return entry
 
@@ -62,7 +63,7 @@ class BundleDialog(simpledialog.Dialog):
         except ValueError as error:
             messagebox.showinfo("导出模板", str(error), parent=self)
             return False
-        self.result = template, self.every_page.get()
+        self.result = template, ("current", "all", "custom")[self.scope.current()]
         return True
 
 

@@ -7,12 +7,13 @@ from page_order import METHODS, apply_suggestion, order_suggestion, split_order
 
 
 class ExportPagesDialog(simpledialog.Dialog):
-    def __init__(self, parent, pages, selected, *, volumes=False):
+    def __init__(self, parent, pages, selected, *, volumes=False, status_for=None):
         self.pages = {page.id: page for page in pages}
         self.numbers = {page.id: i for i, page in enumerate(pages, 1)}
         self.selected = set(selected or self.pages)
         self.order = list(dict.fromkeys((*selected, *self.pages)))
         self.volumes = volumes
+        self.status_for = status_for
         self.starts = set()
         super().__init__(parent, "分册导出" if volumes else "自选导出页面")
 
@@ -36,7 +37,8 @@ class ExportPagesDialog(simpledialog.Dialog):
         buttons = ttk.Frame(parent)
         buttons.grid(row=2, column=0, sticky="ew", pady=(7, 0))
         for label, command in (("勾选／取消", self.toggle_current), ("上移", lambda: self.move(-1)),
-                               ("下移", lambda: self.move(1)), ("全选", lambda: self.select_all(True)),
+                               ("下移", lambda: self.move(1)), ("移至…", self.move_to),
+                               ("全选", lambda: self.select_all(True)),
                                ("清空", lambda: self.select_all(False)), ("恢复导入顺序", self.restore_order)):
             ttk.Button(buttons, text=label, command=command).pack(side="left", padx=(0, 4))
         if self.volumes:
@@ -74,7 +76,9 @@ class ExportPagesDialog(simpledialog.Dialog):
         self.table.delete(*self.table.get_children())
         for key in self.order:
             page = self.pages[key]
-            if page.quality and page.quality.get("status") == "error":
+            if self.status_for:
+                status = self.status_for(page)
+            elif page.quality and page.quality.get("status") == "error":
                 status = "识别失败"
             elif page.scan is None:
                 status = "未识别"
@@ -116,11 +120,22 @@ class ExportPagesDialog(simpledialog.Dialog):
     def move(self, direction):
         if selected := self.table.selection():
             key = selected[0]
-            at = self.order.index(key)
-            target = at + direction
-            if 0 <= target < len(self.order):
-                self.order[at], self.order[target] = self.order[target], self.order[at]
-                self.refresh(key)
+            self.place(key, self.order.index(key) + direction)
+
+    def move_to(self):
+        if selected := self.table.selection():
+            key = selected[0]
+            number = simpledialog.askinteger("移动页面", "输入页面在列表中的新序号", parent=self,
+                                             initialvalue=self.order.index(key) + 1,
+                                             minvalue=1, maxvalue=len(self.order))
+            if number is not None:
+                self.place(key, number - 1)
+
+    def place(self, key, index):
+        if 0 <= index < len(self.order) and self.order[index] != key:
+            self.order.remove(key)
+            self.order.insert(index, key)
+            self.refresh(key)
 
     def select_all(self, enabled):
         self.selected = set(self.pages) if enabled else set()
