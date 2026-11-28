@@ -151,6 +151,16 @@ Agent 可按识别结果修订文字或类别。把以下 JSON 保存为 `修改
 & $ocr archive pdf .\合同.ocrarchive --output .\合同_可搜索.pdf
 ```
 
+```powershell
+& $ocr archive fields .\合同.ocrarchive
+& $ocr archive fields .\合同.ocrarchive --kind amount
+& $ocr archive clauses .\合同.ocrarchive
+```
+
+`archive fields` 可按 `amount`、`date`、`currency`、`unit`、`buyer` 或 `supplier` 筛选。输出的 `candidates` 及 `confirmed` 各自包含字段值、标识、页码、像素矩形及证据行文本。金额值为十进制字符串，日期采用 `YYYY-MM-DD`，币种采用三字母代码。候选的 `note` 会提示已检测到的金额冲突。自动处理时可优先使用 `confirmed`，遇到已标记冲突的候选可让用户核对对应原页。人工确认来自桌面保存的同名 `.ocrfields.json`，由归档内容的校验值关联。
+
+`archive clauses` 输出按页序排列的条款标题、层级、页码和像素矩形。归档像素坐标均从原页左上角起算。
+
 - `source_id` 是工作稿页面 ID，`sheet_name` 可为错题选区名称。`bounds` 是软件当前显示方向下的整页坐标，`input_bounds` 是图片导入并应用初始显示方向后、软件旋转前的坐标。两者均为 `[left, top, right, bottom]` 像素矩形。
 - `block_id` 用于关联同一页上的文字行、原生对象和生成块。文字或类别校对、保存重开、软件旋转以及切换导出预设时，原图范围相同的来源可继续关联。重新识别改变原图区间，或手动拆并改变边界时，新的块可能得到新的 ID。发送修改仍使用最近一次 `inspect` 返回的 `line_id`，已有校对协议继续有效。
 - `lines` 与 `objects` 表示当前范围内外可核对的文字与原生对象，其中 `state` 区分人工确认与识别结果，原生对象用 `in_scope` 标识有无落在当前识别范围。`ocr_text` 可保留首次修改前的 OCR，人工补录或历史稿没有原始证据时允许为空。`suggestions` 是结构候选，`suppressed_ocr` 是重识别时被人工确认覆盖的候选，`inactive_confirmations` 是留在工作稿中的选区外确认。
