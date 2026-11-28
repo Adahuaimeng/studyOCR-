@@ -35,6 +35,7 @@ from study_notebook import notebook_entry_data
 from reconstruction import reconstruction_queue, validate_confirmation
 from study import (BlockFormat, Extraction, MAX_PAGES, MAX_PIXELS, StructuredBlock, StudyDraft,
                    StudyPage, apply_scan, read_draft, rotate_page, set_reviewed_lines, source_path_key, write_draft)
+from structured_export import TEMPLATES, default_template, export_archive_bundle, export_project_bundle, read_template
 
 
 SCHEMA_VERSION = 1
@@ -498,6 +499,25 @@ def formulas(args):
     return result
 
 
+def bundle_template(args, default):
+    return read_template(args.template) if args.template else default_template(args.preset or default)
+
+
+def project_bundle_command(args):
+    draft = read_project(args.project)
+    result = export_project_bundle(args.output, bundle_template(args, "notes"), draft, scope=args.scope,
+                                   mode=EXTRACTIONS[args.text_kind], auto_figures=not args.no_figures,
+                                   name=args.project.name)
+    return {"schema_version": SCHEMA_VERSION, "command": "bundle", **result}
+
+
+def add_bundle_options(parser):
+    config = parser.add_mutually_exclusive_group()
+    config.add_argument("--preset", choices=TEMPLATES)
+    config.add_argument("--template", type=Path)
+    parser.add_argument("--output", type=Path, required=True, help="新的导出目录")
+
+
 def page_order_command(args):
     draft = read_project(args.project)
     pages = draft.document_pages()
@@ -558,6 +578,15 @@ def archive_command(args):
         result["clauses"] = [asdict(item) for item in detect_clauses(read_archive(args.archive))]
     elif args.action == "tables":
         archive_table_command(args, result)
+    elif args.action == "bundle":
+        data = read_archive(args.archive)
+        pages = tuple(range(1, len(data["pages"]) + 1)) if args.all else tuple(args.page or (1,))
+        reviews = {} if args.automatic else load_structure_reviews(structure_review_path(args.archive), data)
+        template = bundle_template(args, "research")
+        with TemporaryDirectory(prefix="studyocr-structure-") as directory:
+            source = Path(directory) / ("original" + Path(data["original"]["name"]).suffix)
+            restore_member(args.archive, source, original=True)
+            result.update(export_archive_bundle(args.output, template, source, data, pages, reviews))
     elif args.action == "structure":
         data = read_archive(args.archive)
         numbers = tuple(range(1, len(data["pages"]) + 1)) if args.all else tuple(args.page or (1,))
@@ -593,6 +622,13 @@ def build_parser():
     order = commands.add_parser("page-order", help="检查工作稿的页序建议和线索冲突")
     order.add_argument("project", type=Path)
     order.set_defaults(run=page_order_command)
+    bundle = commands.add_parser("bundle", help="从工作稿导出 Markdown、JSON 和裁片目录")
+    bundle.add_argument("project", type=Path)
+    bundle.add_argument("--scope", choices=("current", "collection", "pages", "custom", "notebook"), default="pages")
+    bundle.add_argument("--text-kind", choices=EXTRACTIONS, default="all")
+    bundle.add_argument("--no-figures", action="store_true")
+    add_bundle_options(bundle)
+    bundle.set_defaults(run=project_bundle_command)
     scan = commands.add_parser("recognize", help="识别图片并输出 JSON，可另存工作稿")
     scan.add_argument("images", type=Path, nargs="+")
     scan.add_argument("--region", type=int, nargs=4, metavar=("LEFT", "TOP", "RIGHT", "BOTTOM"))
@@ -676,6 +712,13 @@ def build_parser():
     selection.add_argument("--page", action="append", type=int, help="从 1 起算，可多次指定，默认第 1 页")
     selection.add_argument("--all", action="store_true", help="分析整份归档")
     structure.add_argument("--automatic", action="store_true", help="读取自动结果")
+    archive_bundle = actions.add_parser("bundle", help="从归档导出 Markdown、JSON 和裁片目录")
+    archive_bundle.add_argument("archive", type=Path)
+    selection = archive_bundle.add_mutually_exclusive_group()
+    selection.add_argument("--page", action="append", type=int, help="可多次指定，默认第 1 页")
+    selection.add_argument("--all", action="store_true")
+    archive_bundle.add_argument("--automatic", action="store_true", help="使用自动结构候选")
+    add_bundle_options(archive_bundle)
     redact = actions.add_parser("redact", help="用指定像素框另存不可搜索的纯图像脱敏 PDF")
     redact.add_argument("archive", type=Path)
     redact.add_argument("--regions", type=Path, required=True, help="绑定原件 SHA-256 的 JSON 区域清单")

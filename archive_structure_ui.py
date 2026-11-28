@@ -7,6 +7,8 @@ from tkinter import messagebox, simpledialog, ttk
 from archive_fields_ui import table
 from archive_structure import ROLES
 from archive_structure_review import decision, load_structure_reviews, reviewed_structure, save_structure_reviews, structure_review_path
+from structured_export import export_archive_bundle
+from structured_export_ui import BundleDialog, select_destination
 
 
 class StructureEdit(simpledialog.Dialog):
@@ -73,6 +75,7 @@ class ArchiveStructure(ttk.Frame):
         top.pack(fill="x", pady=(0, 4))
         self.analyze = ttk.Button(top, text="分析当前页", command=self.start)
         self.analyze.pack(side="left")
+        ttk.Button(top, text="导出 Markdown…", command=self.export_bundle).pack(side="left", padx=3)
         self.save_button = ttk.Button(top, text="保存结构复核", command=self.save)
         self.save_button.pack(side="right")
         tools = ttk.Frame(self)
@@ -210,6 +213,28 @@ class ArchiveStructure(ttk.Frame):
             return True
         answer = messagebox.askyesnocancel("结构复核", "关闭前保存结构复核吗？", parent=self)
         return answer is False or (answer is True and self.save())
+
+    def export_bundle(self):
+        if self.pending or self.view.tables.future is not None or not self.view.number or not self.view.source.exists():
+            return
+        selection = BundleDialog(self, "research", archive=True).result
+        if selection is None:
+            return
+        template, every_page = selection
+        target = select_destination(self, "StudyOCR-结构文档")
+        if target is None:
+            return
+        pages = tuple(range(1, len(self.view.data["pages"]) + 1)) if every_page else (self.view.number,)
+        try:
+            self.configure(cursor="watch")
+            self.update_idletasks()
+            result = export_archive_bundle(target, template, self.view.source, self.view.data, pages, self.reviews)
+        except Exception as error:
+            messagebox.showerror("结构文档导出失败", str(error), parent=self)
+        else:
+            self.note.set(f"已导出 Markdown 和 JSON · {result['pages']} 页 · {result['assets']} 张裁片")
+        finally:
+            self.configure(cursor="")
 
     def destroy(self):
         if self.pending:

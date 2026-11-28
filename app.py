@@ -33,6 +33,8 @@ from question_ui import QuestionPanel
 from quick_workflow import QuickPreset, needs_quick_review, page_failed, quick_scope
 from reconstruction import reconstruction_queue, selection_proposal, validate_confirmation
 from structured import structured_text
+from structured_export import export_project_bundle
+from structured_export_ui import BundleDialog, select_destination
 from table_review_ui import TableReviewDialog
 from worksheet_ui import WorksheetDialog
 from study import (
@@ -720,6 +722,7 @@ class Application:
         archive_menu.add_command(label="打开归档…", command=self.browse_archive)
         file_menu.add_command(label="导出学生版与教师版…", command=self.open_worksheet)
         file_menu.add_command(label="导出已确认公式为 LaTeX…", command=self.export_formulas)
+        file_menu.add_command(label="导出 Markdown 和 JSON…", command=self.export_structure_bundle)
         volumes = tk.Menu(file_menu, tearoff=False)
         file_menu.add_cascade(label="分册导出", menu=volumes)
         volumes.add_command(label="分册导出 PDF…", command=lambda: self.export_volumes(".pdf"))
@@ -2633,6 +2636,28 @@ class Application:
                 return
             self.save_file(path, lambda target: publish_files(
                 [(target, lambda temporary: temporary.write_text(content, encoding="utf-8"))]))
+
+    def export_structure_bundle(self, *, scope=None):
+        if self.busy or not self.draft.pages:
+            return
+        selection = BundleDialog(self.root, "notes").result
+        if not selection:
+            return
+        template, _ = selection
+        destination = select_destination(self.root, "StudyOCR-笔记")
+        if destination is None:
+            return
+        scope = scope or {COLLECTION: "collection", ALL_PAGES: "pages", CUSTOM_PAGES: "custom"}.get(
+            self.target.get(), "current")
+        mode = Extraction(self.extraction.get())
+        name = self.draft_path.name if self.draft_path else "识别工作稿"
+
+        def write(target):
+            result = export_project_bundle(target, template, self.draft, scope=scope, mode=mode,
+                                           auto_figures=self.auto_figures.get(), name=name)
+            self.status.set(f"已导出 Markdown 和 JSON · {result['pages']} 页 · {result['assets']} 张裁片")
+
+        self.save_file(destination, write)
 
     @staticmethod
     def filter_status(report):
