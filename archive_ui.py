@@ -15,6 +15,7 @@ from tkinter import filedialog, messagebox, ttk
 from archive_fields_ui import ArchiveClauses, ArchiveFields
 from archive_navigation import ArchiveNavigation
 from archive_redaction_ui import RedactionDialog
+from archive_structure_ui import ArchiveStructure
 from archive_tables_ui import ArchiveTables
 
 from document_archive import read_archive, restore_member, search_archive, original_page, SUFFIX
@@ -165,6 +166,8 @@ class ArchiveView(tk.Toplevel):
         tabs.add(ArchiveClauses(tabs, self), text="条款导航")
         self.tables = ArchiveTables(tabs, self)
         tabs.add(self.tables, text="表格导出")
+        self.structure = ArchiveStructure(tabs, self)
+        tabs.add(self.structure, text="文档结构")
         self.grab_set()
         self.after_idle(lambda: self.display(1))
 
@@ -172,7 +175,7 @@ class ArchiveView(tk.Toplevel):
         pages = self.data["pages"]
         if not 1 <= number <= len(pages):
             return
-        if number != self.number and self.tables.future is not None:
+        if number != self.number and (self.tables.future is not None or self.structure.pending):
             return
         try:
             if number != self.number:
@@ -232,8 +235,8 @@ class ArchiveView(tk.Toplevel):
     def redact(self, image_preview):
         if self.redaction is not None and self.redaction.winfo_exists():
             self.redaction.lift()
-        elif self.tables.future is not None:
-            messagebox.showinfo("脱敏分享", "当前页表格正在识别，请稍候。", parent=self)
+        elif self.tables.future is not None or self.structure.pending:
+            messagebox.showinfo("脱敏分享", "当前页正在识别表格或文档结构，请稍候。", parent=self)
         elif self.number and self.source.exists():
             self.redaction = RedactionDialog(self, image_preview)
 
@@ -241,10 +244,12 @@ class ArchiveView(tk.Toplevel):
         if self.redaction is not None and self.redaction.winfo_exists():
             self.redaction.lift()
             return False
-        if self.tables.future is not None:
-            messagebox.showinfo("识别表格", "当前页正在识别，请稍候。", parent=self)
+        if self.tables.future is not None or self.structure.pending:
+            messagebox.showinfo("识别中", "当前页正在识别，请稍候。", parent=self)
             return False
         if not self.fields.can_close():
+            return False
+        if not self.structure.can_close():
             return False
         self.temp.cleanup()
         self.destroy()

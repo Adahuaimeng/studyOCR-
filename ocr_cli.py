@@ -13,6 +13,7 @@ from PIL import Image
 from batch_jobs import pending_indices
 from archive_fields import FIELD_LABELS, detect_clauses, detect_fields, load_reviews, review_path
 from archive_redaction import create_sharing_copy, read_redaction_plan
+from archive_structure_review import load_structure_reviews, reviewed_structure, structure_review_path
 from archive_table_export import export_tables
 from archive_tables import extract_tables
 
@@ -544,6 +545,19 @@ def archive_command(args):
         result["clauses"] = [asdict(item) for item in detect_clauses(read_archive(args.archive))]
     elif args.action == "tables":
         archive_table_command(args, result)
+    elif args.action == "structure":
+        data = read_archive(args.archive)
+        numbers = tuple(range(1, len(data["pages"]) + 1)) if args.all else tuple(args.page or (1,))
+        reviews = {} if args.automatic else load_structure_reviews(structure_review_path(args.archive), data)
+        with TemporaryDirectory(prefix="studyocr-structure-") as directory:
+            source = Path(directory) / ("original" + Path(data["original"]["name"]).suffix)
+            restore_member(args.archive, source, original=True)
+            pages = reviewed_structure(source, data, numbers, reviews)
+        result["pages"] = [
+            {"number": page.number, "size": page.size, "gutter": page.gutter, "text_source": page.text_source,
+             "reviewed": page.number in reviews,
+             "blocks": [{**asdict(item), "bounds": rectangle(item.bounds)} for item in page.blocks]}
+            for page in pages]
     elif args.action == "redact":
         data = read_archive(args.archive)
         marks = read_redaction_plan(args.regions, data)
@@ -640,6 +654,12 @@ def build_parser():
     archive_tables.add_argument("--ocr", action="store_true", help="重新读取图像文字")
     archive_tables.add_argument("--xlsx", type=Path)
     archive_tables.add_argument("--csv", type=Path)
+    structure = actions.add_parser("structure", help="读取归档的原页结构与人工复核")
+    structure.add_argument("archive", type=Path)
+    selection = structure.add_mutually_exclusive_group()
+    selection.add_argument("--page", action="append", type=int, help="从 1 起算，可多次指定，默认第 1 页")
+    selection.add_argument("--all", action="store_true", help="分析整份归档")
+    structure.add_argument("--automatic", action="store_true", help="读取自动结果")
     redact = actions.add_parser("redact", help="用指定像素框另存不可搜索的纯图像脱敏 PDF")
     redact.add_argument("archive", type=Path)
     redact.add_argument("--regions", type=Path, required=True, help="绑定原件 SHA-256 的 JSON 区域清单")

@@ -120,7 +120,8 @@ class ArchiveTables(ttk.Frame):
         self.grid_view.bind("<Double-1>", self.edit)
 
     def start(self):
-        if self.future is not None or not self.view.number or not self.view.source.exists():
+        if (self.future is not None or self.view.structure.pending
+                or not self.view.number or not self.view.source.exists()):
             return
         self.work_page = self.view.number
         self.key = self.work_page, (0, 90, 180, 270)[self.angle.current()], self.force.get()

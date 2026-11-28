@@ -20,4 +20,5 @@ __pycache__/
 *.ocrproj
 *.ocrarchive
 *.ocrfields.json
+*.ocrstructure.json
 !/tests/fixtures/v*.ocrproj
