@@ -60,3 +60,7 @@ python -X utf8 -m tests.question_boundary_acceptance --font C:/Windows/Fonts/msy
 ## 有框表格专项验收
 
 可用可选的本地开发依赖 PyMuPDF 和 apted，执行 `python -m tests.archive_table_benchmark "测试图片" --output 验收结果.json`。脚本以样本目录的 `_tables.json` 定位有矢量线及有效文字层的合同和工程表，通过独立 PDF 矢量线与字符位置生成对照。结构分数采用结构型 TEDS，未找到的表得零分。单元格文字按归一化完整值及证据范围比较。扫描样本的金额和结构需另行对照原页。
+
+## 多栏与图表关联专项验收
+
+用 Agent CLI 将三号样本建档为 `21.ocrarchive` 和 `22.ocrarchive`。在安装可选开发依赖 PyMuPDF 的环境执行 `python -m tests.archive_structure_benchmark "测试图片/三号训练样本" "发布 版本七/结构试用" --output 验收结果.json`。顺序测试从人工核过的页面区段抽取原页坐标，单独统计栏内和跨栏对。图注与表题用预标的原图或表内坐标检查绑定。

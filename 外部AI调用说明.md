@@ -188,6 +188,15 @@ Agent 可按识别结果修订文字或类别。把以下 JSON 保存为 `修改
 
 输出 JSON 给出副本路径、总页数、已标记页数和区域数。错误的哈希、页码或边界会阻止导出。分享 PDF 通过结构和图像校验后才写入新位置。它保留所有页，清除整份副本的文字层和交互对象。未标记的可见内容继续保留。
 
+## 获取长文档结构
+
+```powershell
+& $ocr archive structure .\论文.ocrarchive --page 7 --page 8
+& $ocr archive structure .\论文.ocrarchive --all --automatic
+```
+
+`pages[].blocks` 按阅读顺序排列。每项给出类别、像素矩形、栏号及适用的标题层级。`target` 是同页图表的 ID，`continued_from` 是上一页表格的 ID。查询关联的源表时可把上一页一起指定。`--automatic` 返回自动候选。默认读取同目录已保存的结构复核，`reviewed` 表明该页使用了人工校订。
+
 - `source_id` 是工作稿页面 ID，`sheet_name` 可为错题选区名称。`bounds` 是软件当前显示方向下的整页坐标，`input_bounds` 是图片导入并应用初始显示方向后、软件旋转前的坐标。两者均为 `[left, top, right, bottom]` 像素矩形。
 - `block_id` 用于关联同一页上的文字行、原生对象和生成块。文字或类别校对、保存重开、软件旋转以及切换导出预设时，原图范围相同的来源可继续关联。重新识别改变原图区间，或手动拆并改变边界时，新的块可能得到新的 ID。发送修改仍使用最近一次 `inspect` 返回的 `line_id`，已有校对协议继续有效。
 - `lines` 与 `objects` 表示当前范围内外可核对的文字与原生对象，其中 `state` 区分人工确认与识别结果，原生对象用 `in_scope` 标识有无落在当前识别范围。`ocr_text` 可保留首次修改前的 OCR，人工补录或历史稿没有原始证据时允许为空。`suggestions` 是结构候选，`suppressed_ocr` 是重识别时被人工确认覆盖的候选，`inactive_confirmations` 是留在工作稿中的选区外确认。
