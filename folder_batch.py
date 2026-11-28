@@ -11,7 +11,7 @@ from batch_jobs import INPUT_ERRORS, folder_images, folder_source
 from file_publish import publish_files
 from ocr_core import open_image
 from ocr_quality import recognize_page
-from study import (MAX_PAGES, MAX_PIXELS, StudyDraft, StudyPage, apply_scan, image_key, read_draft,
+from study import (MAX_PIXELS, StudyDraft, StudyPage, apply_scan, image_key, read_draft,
                    rotate_page, source_path_key, write_draft)
 
 
@@ -91,6 +91,7 @@ def create_job(folder, path, *, recursive=False, keep_duplicates=False, mode="mi
                     sequence INTEGER PRIMARY KEY, item INTEGER NOT NULL, action TEXT NOT NULL,
                     detail TEXT NOT NULL, time TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
                 );
+                CREATE INDEX completed_image ON items (image_key) WHERE status = 'done';
             """)
             with transaction(db):
                 db.execute("PRAGMA user_version = 1")
@@ -104,13 +105,17 @@ def create_job(folder, path, *, recursive=False, keep_duplicates=False, mode="mi
 
 def job_status(path):
     with open_job(path, readonly=True) as db, transaction(db, write=False):
-        options = dict(db.execute("SELECT * FROM settings").fetchone())
-        entries = [dict(row) for row in db.execute("""
-            SELECT id, relative, status, attempts, source_sha, observed_sha,
-                   pixels, duplicate_of, message, page_id
-            FROM items ORDER BY id
-        """)]
-        events = [dict(row) for row in db.execute("SELECT * FROM events ORDER BY sequence")]
+        return job_snapshot(db, path)
+
+
+def job_snapshot(db, path):
+    options = dict(db.execute("SELECT * FROM settings").fetchone())
+    entries = [dict(row) for row in db.execute("""
+        SELECT id, relative, status, attempts, source_sha, observed_sha,
+               pixels, duplicate_of, message, page_id
+        FROM items ORDER BY id
+    """)]
+    events = [dict(row) for row in db.execute("SELECT * FROM events ORDER BY sequence")]
     counts = dict.fromkeys(("pending", "done", "failed", "duplicate"), 0)
     for entry in entries:
         counts[entry["status"]] += 1
@@ -165,9 +170,6 @@ def recognize_item(db, row, options, engine):
     if match and not options["keep_duplicates"]:
         return {"status": "duplicate", "duplicate_of": duplicate_of, "source_sha": digest,
                 "observed_sha": digest, "pixels": pixels, "image_key": key, "message": "已保留相同像素的页面"}
-    count, total = db.execute("SELECT COUNT(*), COALESCE(SUM(pixels), 0) FROM items WHERE status = 'done'").fetchone()
-    if count >= MAX_PAGES or total + pixels > MAX_PIXELS:
-        raise ValueError("工作稿将超过页数或像素上限，请另建批任务分批处理")
     page = StudyPage(row["relative"], image, duplicate=match is not None, input_path_key=source_path_key(path))
     draft = StudyDraft([page])
     result = recognize_page(engine, image, rotation=options["rotation"], mixed=options["mode"] == "mixed",
@@ -228,7 +230,7 @@ def job_project(path, target, *, base=None):
                 continue
             page = read_draft(BytesIO(artifact)).pages[0]
             if not draft.can_add(page.image):
-                raise ValueError("合并后的工作稿超过页数或像素上限")
+                raise ValueError("合并后的工作稿超过页数或像素上限，可用 batch volumes 按册导出成功页")
             draft.pages.append(page)
             added += 1
     if not draft.pages:

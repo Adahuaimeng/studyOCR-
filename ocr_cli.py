@@ -10,6 +10,7 @@ import sys
 from tempfile import TemporaryDirectory
 
 from PIL import Image
+from batch_volumes import DEFAULT_VOLUME_PAGES, DEFAULT_VOLUME_PIXELS, publish_batch_volumes
 from batch_jobs import pending_indices, probe_folder
 from archive_fields import FIELD_LABELS, detect_clauses, detect_fields, load_reviews, review_path
 from archive_redaction import create_sharing_copy, read_redaction_plan
@@ -532,6 +533,9 @@ def batch_command(args):
         inputs = (args.job, args.base) if args.base else (args.job,)
         target = output_destinations({"project": (args.output, ".ocrproj")}, inputs)["project"]
         data = job_project(args.job, target, base=args.base)
+    elif action == "volumes":
+        data = publish_batch_volumes(args.job, args.output, file_format=args.format, pdf_style=args.pdf_style,
+                                     page_limit=args.pages_per_volume, pixel_target=args.pixels_per_volume)
     else:
         data = job_status(args.job)
     return {"schema_version": SCHEMA_VERSION, "command": "batch", "action": action, **data}
@@ -676,7 +680,13 @@ def build_parser():
     project = jobs.add_parser("project", help="将成功页另存为工作稿")
     project.add_argument("--output", type=Path, required=True)
     project.add_argument("--base", type=Path, help="保留已校对的旧工作稿，只追加本批新成功页")
-    for command in (execute, status, update, project):
+    volumes = jobs.add_parser("volumes", help="将成功页按册导出，并保存逐页审计清单")
+    volumes.add_argument("--output", type=Path, required=True, help="新的输出目录")
+    volumes.add_argument("--format", choices=("ocrproj", "docx", "pdf"), default="ocrproj")
+    volumes.add_argument("--pdf-style", choices=("photo", "clean"), default="photo")
+    volumes.add_argument("--pages-per-volume", type=int, default=DEFAULT_VOLUME_PAGES)
+    volumes.add_argument("--pixels-per-volume", type=int, default=DEFAULT_VOLUME_PIXELS)
+    for command in (execute, status, update, project, volumes):
         command.add_argument("job", type=Path)
     ir = commands.add_parser("validate-ir", help="校验结构交换 JSON 与相对路径裁片")
     ir.add_argument("document", type=Path)
