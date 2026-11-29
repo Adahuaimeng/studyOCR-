@@ -1,0 +1,247 @@
+{
+  "schema_version": 1,
+  "dataset_version": "rule-calibration-1",
+  "samples": [
+    {
+      "id": "synthetic-columns",
+      "document_group": "synthetic-columns",
+      "cohort": "synthetic",
+      "split": "calibration",
+      "stratum": "dual_column",
+      "usage": "自制评测夹具",
+      "path": "tests/fixtures/rule_baseline/columns.png",
+      "sha256": "6efb53f20f2fda65fe6dc9c15cfce04c98af70791b0e81e51ed10eb181ef83cc",
+      "page": 1,
+      "tasks": [
+        "text",
+        "layout"
+      ],
+      "reference": {
+        "text": "第一章 双栏阅读规则校验\n左栏首先说明观测对象。\n随后列出记录与判定方法。\n左栏末段记录可重复条件。\n数据应记下来源和顺序。\n右栏先记录独立试验条件。\n再检查每条规则适用范围。\n右栏末段总结观察结果。\n原始照片和文本一起保留。\n图1 试验页面示意",
+        "layout": {
+          "blocks": [
+            {
+              "id": "b1",
+              "label": "heading",
+              "bounds": [
+                2981,
+                708,
+                6019,
+                1111
+              ]
+            },
+            {
+              "id": "b2",
+              "label": "paragraph",
+              "bounds": [
+                500,
+                2250,
+                3731,
+                3125
+              ]
+            },
+            {
+              "id": "b3",
+              "label": "paragraph",
+              "bounds": [
+                500,
+                4444,
+                3731,
+                5319
+              ]
+            },
+            {
+              "id": "b4",
+              "label": "paragraph",
+              "bounds": [
+                5308,
+                2236,
+                8538,
+                3125
+              ]
+            },
+            {
+              "id": "b5",
+              "label": "paragraph",
+              "bounds": [
+                5308,
+                4444,
+                8538,
+                5306
+              ]
+            },
+            {
+              "id": "b6",
+              "label": "caption",
+              "bounds": [
+                5308,
+                6917,
+                7423,
+                7306
+              ]
+            }
+          ],
+          "order": [
+            [
+              "b1",
+              "b2"
+            ],
+            [
+              "b2",
+              "b3"
+            ],
+            [
+              "b3",
+              "b4"
+            ],
+            [
+              "b4",
+              "b5"
+            ],
+            [
+              "b5",
+              "b6"
+            ]
+          ]
+        }
+      },
+      "annotation": {
+        "version": "1",
+        "method": "生成源参数"
+      },
+      "mode": "general"
+    },
+    {
+      "id": "synthetic-table",
+      "document_group": "synthetic-table",
+      "cohort": "synthetic",
+      "split": "calibration",
+      "stratum": "complex_ruled_table",
+      "usage": "自制评测夹具",
+      "path": "tests/fixtures/rule_baseline/merged-table.png",
+      "sha256": "af34bb8a9b78bd11c52c4d7d64c51352c079fac0e20c256b7a23bff3403732f3",
+      "page": 1,
+      "tasks": [
+        "table"
+      ],
+      "reference": {
+        "table": [
+          {
+            "bounds": [
+              1025,
+              1736,
+              9000,
+              7774
+            ],
+            "rows": 3,
+            "columns": 3,
+            "cells": [
+              [
+                0,
+                0,
+                1,
+                1
+              ],
+              [
+                0,
+                1,
+                1,
+                2
+              ],
+              [
+                1,
+                0,
+                2,
+                1
+              ],
+              [
+                1,
+                1,
+                1,
+                1
+              ],
+              [
+                1,
+                2,
+                1,
+                1
+              ],
+              [
+                2,
+                1,
+                1,
+                1
+              ],
+              [
+                2,
+                2,
+                1,
+                1
+              ]
+            ]
+          }
+        ]
+      },
+      "annotation": {
+        "version": "1",
+        "method": "生成源参数"
+      }
+    },
+    {
+      "id": "public-print-heading",
+      "document_group": "public-print-heading",
+      "cohort": "public",
+      "split": "calibration",
+      "stratum": "printed",
+      "usage": "仓库已有示例，仅作对照",
+      "path": "examples/images/basic/印刷体.jpg",
+      "sha256": "c94f54f38f41c8b734101a15399ea27583d95dd047ad7a037f47698d27f49674",
+      "page": 1,
+      "tasks": [
+        "text"
+      ],
+      "reference": {
+        "text": "第10节 指、对、幂的大小比较方法"
+      },
+      "annotation": {
+        "version": "1",
+        "method": "单人原图摘读"
+      },
+      "crop": [
+        2133,
+        333,
+        7704,
+        756
+      ],
+      "mode": "general"
+    },
+    {
+      "id": "public-handwritten-heading",
+      "document_group": "public-handwritten-heading",
+      "cohort": "public",
+      "split": "calibration",
+      "stratum": "handwritten",
+      "usage": "仓库已有示例，仅作对照",
+      "path": "examples/images/basic/手写体.jpg",
+      "sha256": "9b6cbfcbf5b3edbdd11d6de74e7c76864a13dd7352cbfcead5aa89aff137d9c8",
+      "page": 1,
+      "tasks": [
+        "text"
+      ],
+      "reference": {
+        "text": "抛物线极值公式："
+      },
+      "annotation": {
+        "version": "1",
+        "method": "单人原图摘读"
+      },
+      "crop": [
+        356,
+        644,
+        6148,
+        1422
+      ],
+      "mode": "handwriting"
+    }
+  ]
+}
