@@ -16,6 +16,13 @@ def coordinates(bounds):
     return [bounds.left, bounds.top, bounds.right, bounds.bottom]
 
 
+def ocr_line_id(page, index, line):
+    """Keep the existing Agent v1 identity for an OCR row."""
+    data = json.dumps((page.id, index, coordinates(page.scan.area), coordinates(line.bounds), line.kind, line.text),
+                      ensure_ascii=True, separators=(",", ":"))
+    return sha256(data.encode("ascii")).hexdigest()
+
+
 @dataclass(frozen=True)
 class SourcePage:
     page_id: str | None

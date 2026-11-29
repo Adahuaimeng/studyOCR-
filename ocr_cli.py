@@ -3,7 +3,6 @@
 from argparse import ArgumentParser
 from contextlib import redirect_stdout
 from dataclasses import asdict, replace
-from hashlib import sha256
 import json
 from pathlib import Path
 import sys
@@ -20,7 +19,7 @@ from archive_tables import extract_tables
 
 from document_archive import build_archive, combine_archive_pdf, read_archive, restore_member, search_archive
 from document_preview import DocumentExport
-from document_source import SourcePage, coordinates as rectangle, source_document
+from document_source import SourcePage, coordinates as rectangle, ocr_line_id as line_id, source_document
 from handout import HandoutOptions, sections_for
 from export_audit import document_assets
 from exports import image_regions, local_blocks, page_layout, sheet_caption_links
@@ -28,6 +27,7 @@ from file_publish import publish_files
 from folder_batch import create_job, job_project, job_status, run_job, update_job
 from formula_export import confirmed_formulas, latex_source
 from illustrations import illustration_role, pixel_area
+from layout_review import read_suggestions, review_suggestions, review_target
 from ocr_core import LocalOcr, Rect, TextKind, open_image
 from ocr_quality import ROTATIONS, quality_result, recognize_page
 from page_order import order_suggestion
@@ -49,13 +49,6 @@ MAX_EDIT_TEXT = 8000
 
 def json_text(value):
     return json.dumps(value, ensure_ascii=False, allow_nan=False, indent=2) + "\n"
-
-
-def line_id(page, index, line):
-    # A text or category change invalidates old edits without changing the working-draft format.
-    data = json.dumps((page.id, index, rectangle(page.scan.area), rectangle(line.bounds), line.kind, line.text),
-                      ensure_ascii=True, separators=(",", ":"))
-    return sha256(data.encode("ascii")).hexdigest()
 
 
 def category_counts(lines, mode=Extraction.ALL):
@@ -511,6 +504,21 @@ def validate_ir_command(args):
             **validate_ir(args.document, check_assets=not args.json_only)}
 
 
+def layout_review_command(args):
+    draft = read_project(args.project)
+    if not 1 <= args.page <= len(draft.pages):
+        raise ValueError("版面建议页码超出工作稿范围")
+    page = draft.pages[args.page - 1]
+    target = review_target(page)
+    if args.suggestions:
+        source = read_suggestions(args.suggestions)
+        entries = review_suggestions(page, source)
+        target["review"] = {"provider": source.provider, "items": [
+            {**asdict(row.suggestion), "status": row.status, "current_role": row.current_role} for row in entries
+        ]}
+    return {"schema_version": SCHEMA_VERSION, "command": "layout-review", "target": target}
+
+
 def batch_command(args):
     action = args.batch_action
     if action == "preflight":
@@ -692,6 +700,11 @@ def build_parser():
     ir.add_argument("document", type=Path)
     ir.add_argument("--json-only", action="store_true", help="校验数据和路径格式，跳过读取 PNG")
     ir.set_defaults(run=validate_ir_command)
+    layout_review = commands.add_parser("layout-review", help="导出本地版面建议目标或校验建议文件")
+    layout_review.add_argument("project", type=Path)
+    layout_review.add_argument("--page", type=int, default=1)
+    layout_review.add_argument("--suggestions", type=Path)
+    layout_review.set_defaults(run=layout_review_command)
     order = commands.add_parser("page-order", help="检查工作稿的页序建议和线索冲突")
     order.add_argument("project", type=Path)
     order.set_defaults(run=page_order_command)

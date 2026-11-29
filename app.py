@@ -26,6 +26,8 @@ from file_publish import publish_files
 from folder_watch import FolderWatch
 from formula_export import confirmed_formulas, latex_source
 from handout import HandoutOptions, join_lines
+from layout_review import lines_for_confirmation, read_suggestions, review_suggestions
+from layout_review_ui import LayoutReviewDialog
 from notebook_ui import NotebookPanel
 from page_structure import ROLE_NAMES, enclosing_bounds, text_blocks
 from ocr_core import LocalOcr, Rect, TextKind, TextLine, open_image
@@ -376,6 +378,7 @@ class Application:
         self.handout_contents = tk.BooleanVar(value=False)
         self.auto_figures = tk.BooleanVar(value=True)
         self.tools_visible = tk.BooleanVar(value=False)
+        self.layout_review_enabled = tk.BooleanVar(value=False)
         self.collection_title = tk.StringVar(value="错题集")
         self.shortcut_path = settings_path()
         self.recovery_directory = self.shortcut_path.parent / "recovery"
@@ -485,6 +488,7 @@ class Application:
             ("pdf_edit_full", "当前 PDF · 全屏编辑", lambda: self.generate_document(".pdf")),
             ("ai_request", "AI 校对或结构建议…", self.ai.request),
             ("ai_settings", "AI 联网辅助设置…", self.ai.settings),
+            ("layout_review_button", "打开本地版面建议…", self.open_layout_review),
             ("ai_undo", "撤销上次 AI 修改", self.ai.undo),
         ):
             command = self.commands[name] = Command(label, run)
@@ -760,6 +764,11 @@ class Application:
         edit_menu.add_cascade(label="AI 联网辅助", menu=ai_menu)
         for command in (self.ai_settings, self.ai_request, self.ai_undo):
             self.add_menu_button(ai_menu, command)
+        layout_menu = tk.Menu(edit_menu, tearoff=False)
+        edit_menu.add_cascade(label="本地版面建议", menu=layout_menu)
+        layout_menu.add_checkbutton(label="启用本地建议审阅（本次运行）", variable=self.layout_review_enabled,
+                                    command=self.update_buttons)
+        self.add_menu_button(layout_menu, self.layout_review_button)
         view_menu.add_checkbutton(label="侧边工作栏", variable=self.tools_visible, command=self.show_tools)
         view_menu.add_command(label="自定义快捷栏…", command=self.customize_shortcuts)
         view_menu.add_separator()
@@ -1785,6 +1794,7 @@ class Application:
             (self.split_button, ready and len(selected) == 1 and is_text),
             (self.merge_button, ready and len(selected) > 1 and is_text),
             (self.role_button, ready and is_text),
+            (self.layout_review_button, ready and self.scan is not None and self.layout_review_enabled.get()),
             (self.reading_up, ready and is_text and len(selected) == 1),
             (self.reading_down, ready and is_text and len(selected) == 1),
             (self.undo_review_button, ready and has_page and bool(self.review_history.get(self.page.id))),
@@ -2284,6 +2294,38 @@ class Application:
             except (OSError, ValueError) as error:
                 messagebox.showwarning("无法写入批量恢复记录",
                                        f"请保存工作稿以保留本次校对。\n{error}", parent=self.root)
+
+    def open_layout_review(self):
+        if self.busy or not self.layout_review_enabled.get() or self.scan is None:
+            return
+        page = self.page
+        picked = filedialog.askopenfilename(title="选择本地版面建议", filetypes=[("建议 JSON", "*.json")],
+                                            parent=self.root)
+        if not picked or self.page is not page:
+            return
+        prior = self.preview.review
+
+        def show_line(bounds):
+            area = page.scan.area
+            self.preview.review = bounds.translated(area.left, area.top)
+            self.preview.draw_boxes()
+            self.preview.center_on(self.preview.review)
+
+        try:
+            source = read_suggestions(Path(picked))
+            entries = review_suggestions(page, source)
+            selected = LayoutReviewDialog(self.root, source, entries, page.scan, show_line).result
+            if selected and self.page is page and self.layout_review_enabled.get():
+                lines, count = lines_for_confirmation(page, source, selected)
+                if count:
+                    self.use_lines(lines)
+                    self.status.set(f"已确认 {count} 条版面建议 · 可撤销本次校对")
+        except (OSError, ValueError) as error:
+            messagebox.showerror("本地版面建议未应用", str(error), parent=self.root)
+        finally:
+            if self.page is page:
+                self.preview.review = prior
+                self.preview.draw_boxes()
 
     def selected_line_indices(self):
         return [int(key.split(":")[1]) for key in self.results.selection() if key.startswith("line:")]
