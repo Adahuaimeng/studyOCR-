@@ -259,6 +259,34 @@ ocr-cli validate-ir 'D:\整理输出\论文结构\document.json' --json-only
 
 读取 `valid` 与 `issues`。仅有 JSON 时可传 `--json-only`。依照 `pages` 和 `blocks` 的数组顺序读取，保留未知字段，优先使用有 `latex` 的片段或 `asset.path` 指向的图表裁片。需要独立生成离线 HTML 可参照 [结构交换规范和示例](结构交换规范.md)。
 
+## 本地版面建议
+
+外部工具可以给当前工作稿页生成三种文字角色建议。`layout-review` 读取当前页或预检建议。真实采纳通过桌面逐条确认，使用现有工作稿校对和撤销流程。
+
+```powershell
+& $ocr layout-review '.\练习.ocrproj' --page 2
+& $ocr layout-review '.\练习.ocrproj' --page 2 --suggestions '.\版面建议.json'
+```
+
+页面从 1 起算。读取第一条命令返回的 `target`。其中的 `page_id` 和 `page_token` 对应当前页、图像、方向及识别范围。每个 `lines` 条目的 `bounds` 是显示方向下的整页像素框，`line_id` 与 `inspect` 的识别行 ID 共用。保存建议文件时，把以下占位符替换为相应实际值。
+
+```json
+{
+  "format": "studyocr.layout-suggestions",
+  "schema_version": 1,
+  "page_id": "target.page_id",
+  "page_token": "target.page_token",
+  "provider": "本地候选来源名称",
+  "items": [
+    { "line_id": "target.lines 中的实际 line_id", "role": "heading", "confidence": 0.82 }
+  ]
+}
+```
+
+- 角色可用 `heading`、`paragraph`、`caption`。可省略置信度，所填数值只显示给审阅人。每页最多 500 条，文件上限 1 MiB。建议来源随文件填写，用于界面标识。
+- `ready` 表示可核对，`protected` 表示已有人工校对、明确排除项或已确认结构／题注关联覆盖该行，`unchanged` 表示当前角色相同，`stale` 表示对应识别行已改变。图片、方向或识别范围不匹配会拒绝整份文件。
+- 桌面从 **编辑 → 本地版面建议 → 启用本地建议审阅（本次运行）** 打开入口，选中所需条目后确认。重新运行软件时恢复为关闭。此环节读取本地文件，版面模型由外部工具自行准备，正式应用使用现有离线规则。
+
 `template.json` 使用 `version` 1，`preset` 可为 `research`、`notes` 或 `report`。可配置 `title` 字符串及 `page_headings`、`source_markers`、`include_running` 布尔值。重跑时沿用相同来源、选页与提取参数，并用 `--template` 读取保存的配置。归档默认使用已保存的结构复核，可用 `--automatic` 返回自动结构导出。
 
 `archive bundle` 和 `archive combine` 按 `--page` 的输入顺序输出，每个原页只可选一次。可搜索合册保留页面图像和原归档的文字层。JSON 的 `continued_from_page` 即使在前一原页未选中时也给出其源页码。

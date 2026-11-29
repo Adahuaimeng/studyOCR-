@@ -20,6 +20,8 @@ python -X utf8 -m tests.batch_volume_trial '.\发布 版本八\千页试用' --s
 
 9.1 的规则校准和新资料盲测使用 `python -X utf8 -m tests.rule_baseline`。输入冻结、指标和复跑命令见 [识别与结构评测基线](../识别与结构评测基线.md)。
 
+9.3 用 `python -X utf8 -m unittest tests.test_layout_review -v` 核对原始识别行 ID、文件校验、人工内容优先、保存重开、结构导出及 CLI 只读。桌面需分别核对默认关闭、原图定位、取消、只应用勾选且可确认的行、撤销及关闭后正常导出。
+
 ```powershell
 python -m tests.baseline --real --report "$env:TEMP\studyocr-baseline.json"
 python -m tests.baseline --warm --portable ".\发布 版本三\StudyOCR-1.2.0-win-x64\ocr-cli.exe"
