@@ -25,9 +25,14 @@ def collect_notices(destination):
             continue
         for member in package.files or ():
             path = Path(member)
-            if path.is_absolute() or ".." in path.parts or not path.name.lower().startswith(
-                ("license", "licence", "copying", "notice", "thirdpartynotices")
-            ):
+            if path.is_absolute() or ".." in path.parts:
+                continue
+            metadata_license = any(part.lower().endswith(".dist-info") and next_part.lower() == "licenses"
+                                   for part, next_part in zip(path.parts, path.parts[1:]))
+            loose_notice = path.name.lower().startswith(
+                ("license", "licence", "copying", "notice", "thirdpartynotices", "model_licenses")
+            )
+            if not (metadata_license or loose_notice):
                 continue
             source = package.locate_file(member)
             if source.is_file():
@@ -39,6 +44,7 @@ def collect_notices(destination):
         if source.is_file():
             copy2(source, destination / (source.parent.name + "-" + source.name))
     copy2(PACKAGING / "assets" / "NotoSansSC-OFL.txt", destination / "NotoSansSC-OFL.txt")
+    copy2(PACKAGING / "MODEL-NOTICES.md", destination / "MODEL-NOTICES.md")
 
 
 def archive_release(bundle, archive):

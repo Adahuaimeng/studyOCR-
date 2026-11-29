@@ -233,7 +233,7 @@ v2.0.0 保留人工校对后的文本和修改前的 OCR。重做选区识别后
 
 ## 重新打包
 
-用 `offline.py install` 准备 Windows x64 Python 3.13 环境及 OCR 模型，然后执行以下命令。可用 `--output` 指定新的发布目录。
+先为本次源码准备 Windows x64 Python 3.13 离线依赖（联网执行 `offline.py prepare`，再执行 `offline.py install`），然后执行以下命令。可用 `--output` 指定新的发布目录。
 
 ```powershell
 .\.venv\Scripts\python.exe -m pip install -r .\packaging\requirements-build.txt
