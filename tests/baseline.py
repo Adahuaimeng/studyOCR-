@@ -232,8 +232,15 @@ def main():
     if report_path and (report_path.exists() or not report_path.parent.is_dir()):
         parser.error("Report path must be a new file in an existing directory")
     manifest = json.loads(MANIFEST.read_text(encoding="utf-8"))
-    for fixture in (*manifest["legacy"], *(item for case in manifest["real"] for item in case["inputs"])):
-        require(digest(ROOT / fixture["path"]) == fixture["sha256"], f"Fixture changed: {fixture['path']}")
+    run_ocr = args.real or args.warm or args.portable
+    fixtures = list(manifest["legacy"])
+    if run_ocr:
+        fixtures.extend(item for case in manifest["real"] for item in case["inputs"])
+    for fixture in fixtures:
+        path = ROOT / fixture["path"]
+        if not path.is_file():
+            parser.error(f"Fixture missing: {fixture['path']}. See tests/README.md.")
+        require(digest(path) == fixture["sha256"], f"Fixture changed: {fixture['path']}")
     report = {"baseline": manifest["source_tag"], "baseline_commit": manifest["source_commit"],
               "python": platform.python_version(), "system": platform.system(), "architecture": platform.machine(),
               "processor": platform.processor(), "logical_processors": os.cpu_count(),
@@ -243,7 +250,7 @@ def main():
         folder = Path(temporary)
         report["historic_workbooks"] = check_legacy(manifest, folder)
         report["exports"] = check_exports(folder)
-        if args.real or args.warm or args.portable:
+        if run_ocr:
             results = report["real_ocr"]
             batch, basic = manifest["real"]
             profile = folder / "cold-profile"

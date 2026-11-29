@@ -12,7 +12,10 @@ from zipfile import ZIP_DEFLATED, ZipFile
 
 PACKAGING = Path(__file__).resolve().parent
 PROJECT = PACKAGING.parent
-RELEASE = "StudyOCR-1.3.0-rc.2-win-x64"
+sys.path.insert(0, str(PROJECT))
+from app_version import VERSION
+
+RELEASE = f"StudyOCR-{VERSION}-win-x64"
 
 
 def collect_notices(destination):
@@ -60,9 +63,15 @@ def build(output):
         bundle = staging / "dist" / "StudyOCR"
         subprocess.run([str(bundle / "ocr-cli.exe"), "--help"], cwd=staging, check=True,
                        stdout=subprocess.DEVNULL, timeout=30)
+        version = subprocess.check_output([str(bundle / "ocr-cli.exe"), "--version"], cwd=staging,
+                                          text=True, timeout=30).strip()
+        if version != f"StudyOCR {VERSION}":
+            raise RuntimeError(f"Unexpected bundled CLI version: {version}")
         copy2(PACKAGING / "便携版使用说明.txt", bundle / "使用说明.txt")
         copy2(PROJECT / "外部AI调用说明.md", bundle / "外部AI调用说明.md")
         copy2(PROJECT / "阶段缺陷说明.md", bundle / "阶段缺陷说明.md")
+        copy2(PROJECT / "CHANGELOG.md", bundle / "CHANGELOG.md")
+        copy2(PROJECT / "LICENSE", bundle / "LICENSE")
         notices = bundle / "licenses"
         notices.mkdir()
         collect_notices(notices)

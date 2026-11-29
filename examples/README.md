@@ -1,8 +1,9 @@
-# v1.2.0 测试样例
+# 示例工具
 
-- [基础样图](images/basic) 有印刷体、手写体、混排以及含函数和图表的四张照片，可用于测试分类、框选和文档布局。
-- [五页批量样图](images/batch) 用于测试自动方向、选择页序和合并导出。按 1.jpg 至 5.jpg 导入可复现开发日志中的样例流程。
-- [A4 讲义 Word](word/A4讲义_校对后.docx) 展示目录、页码、可编辑公式、原生表格与单元格截图。
-- [贴近原图 Word](word/贴近原图_校对后.docx) 使用同批图片和已校对数据，便于对比两种排版。两份 Word 包含用于验证关联功能的人工校对与试验图注。
+[ir_to_html.py](ir_to_html.py) 将 v2.0.0 导出的结构化 JSON 文档转换为可在浏览器离线打开的 HTML。需要 Python 3.10 或更新版本。先用软件导出 Markdown 和 JSON，并保留同目录的 `assets/`。
 
-照片在公开前移除了拍摄元数据，保留了显示方向和原有像素。
+```powershell
+python examples/ir_to_html.py .\document.json --output .\preview.html
+```
+
+历史实拍回归的获取与运行方式见 [测试说明](../tests/README.md)。

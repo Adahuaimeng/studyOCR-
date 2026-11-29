@@ -8,6 +8,8 @@ __pycache__/
 /.graphflow/
 /发布 版本*/
 /FFoutput/
+/examples/images/
+/examples/word/
 /第一大阶段开发/
 /版本一使用反馈/
 /版本二复测报告/

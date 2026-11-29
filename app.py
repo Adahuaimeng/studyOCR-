@@ -15,6 +15,7 @@ from tkinter.scrolledtext import ScrolledText
 from PIL import Image, ImageTk
 
 from ai_ui import Assistant
+from app_version import VERSION
 from app_paths import ASSETS, default_file_directory
 from archive_ui import ArchiveBuild, ArchiveView, FILETYPES as ARCHIVE_FILETYPES, open_archive
 from batch_jobs import (INPUT_ERRORS, BatchJournal, batch_failure, folder_source, pending_indices, probe_folder,
@@ -327,7 +328,7 @@ class BatchProgress:
 class Application:
     def __init__(self, root):
         self.root = root
-        self.root.title("图片识别与错题整理")
+        self.root.title(f"StudyOCR {VERSION} · 图片识别与错题整理")
         icon = ASSETS / "StudyOCR.ico"
         if icon.is_file():
             self.root.iconbitmap(default=str(icon))

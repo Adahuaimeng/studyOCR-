@@ -1,5 +1,6 @@
 """Command-line OCR and document handoff for local AI agents."""
 
+from app_version import VERSION
 from argparse import ArgumentParser
 from contextlib import redirect_stdout
 from dataclasses import asdict, replace
@@ -666,6 +667,7 @@ def archive_command(args):
 
 def build_parser():
     parser = ArgumentParser(description="本地 OCR 与文档交接工具")
+    parser.add_argument("--version", action="version", version=f"StudyOCR {VERSION}")
     commands = parser.add_subparsers(dest="action", required=True)
     batch = commands.add_parser("batch", help="预检文件夹、续跑任务及导出批次审计")
     batch.set_defaults(run=batch_command)
