@@ -16,7 +16,7 @@ from offline import MODELS
 rapidocr = Path(find_spec("rapidocr").origin).parent
 models = [(rapidocr / "models" / name, "rapidocr/models") for name in MODELS]
 datas = [
-    (str(project / "schemas" / "studyocr-document-v1.schema.json"), "schemas"),
+    (project / "schemas" / "studyocr-document-v1.schema.json", "schemas"),
     (project / "外部AI调用说明.md", "."),
     (assets / "StudyOCR.ico", "assets"),
     (assets / "NotoSansSC.ttf", "assets"),
