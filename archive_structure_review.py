@@ -98,8 +98,17 @@ def reviewed_structure(source, data, pages, reviews):
         if prior <= needed:
             break
         needed.update(prior)
+    inferred = inspect_structure(source, data, needed)
+    changed = {page.number for page in inferred if page.number in reviews and
+               {item.id for item in page.blocks} != {item["id"] for item in reviews[page.number]}}
+    # Exact legacy matches preserve decisions for pages reviewed before caption wrapping changed.
+    legacy = {}
+    if changed:
+        legacy = {page.number: page for page in inspect_structure(source, data, changed, wrap_english=False)
+                  if {item.id for item in page.blocks} == {item["id"] for item in reviews[page.number]}}
     available = {}
-    for page in inspect_structure(source, data, needed):
+    for page in inferred:
+        page = legacy.get(page.number, page)
         available[page.number] = apply_structure_review(
             page, reviews.get(page.number), available.get(page.number - 1))
     return tuple(available[number] for number in requested)

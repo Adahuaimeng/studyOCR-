@@ -2,14 +2,16 @@ from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase
+from unittest.mock import patch
 
+from PIL import Image
 from reportlab.pdfgen.canvas import Canvas
 
-from archive_structure import StructurePage, block, inspect_structure, mark_continuations
+from archive_structure import StructurePage, block, infer_page, inspect_structure, mark_continuations
 from archive_structure_review import (apply_structure_review, decision, load_structure_reviews,
                                       reviewed_structure, save_structure_reviews)
 from document_archive import build_archive
-from ocr_core import Rect
+from ocr_core import Rect, TextKind, TextLine
 
 
 def layout_pdf(path):
@@ -42,6 +44,27 @@ def layout_pdf(path):
 
 
 class ArchiveStructureTest(TestCase):
+    def test_wide_english_caption_wrap_keeps_nearby_body_separate(self):
+        image = Image.new("RGB", (900, 1000), "white")
+        figure = Rect(60, 160, 445, 350)
+        lines = tuple(TextLine(bounds, value, 1, TextKind.PRINTED) for bounds, value in (
+            (Rect(70, 368, 340, 392), "Fig. 5 Curves of heat release versus"),
+            (Rect(69, 406, 369, 430), "temperature for two reaction rate models."),
+            (Rect(465, 407, 820, 431), "this is prose from the other column."),
+            (Rect(69, 443, 366, 467), "this is subsequent text after the caption."),
+        ))
+        page = infer_page(1, image, lines, (figure,))
+        caption = next(item for item in page.blocks if item.kind == "caption")
+        self.assertEqual(caption.text, "\n".join(line.text for line in lines[:2]))
+        self.assertTrue(any(item.text == lines[2].text for item in page.blocks))
+        self.assertTrue(any(item.text == lines[3].text for item in page.blocks))
+        legacy = infer_page(1, image, lines, (figure,), wrap_english=False)
+        previous_decisions = tuple(decision(item) for item in reversed(legacy.blocks))
+        with patch("archive_structure_review.inspect_structure",
+                   side_effect=lambda *_, wrap_english=True: (page if wrap_english else legacy,)):
+            restored, = reviewed_structure(None, {}, (1,), {1: previous_decisions})
+        self.assertEqual(restored.blocks, tuple(reversed(legacy.blocks)))
+
     def test_source_layout_geometry_and_saved_order(self):
         with TemporaryDirectory() as directory:
             root = Path(directory)

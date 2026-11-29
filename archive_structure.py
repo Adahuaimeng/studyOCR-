@@ -20,6 +20,8 @@ from page_structure import enclosing_bounds, find_gutter, group_rows
 ROLES = {"heading": "标题", "body": "正文", "footnote": "脚注", "running": "页眉页脚",
          "caption": "题注", "figure": "图形", "table": "表格"}
 CAPTION = re.compile(r"^(图|表|续表|Fig\.?|Figure|Table)(\d+(?:[-.]\d+)*)(?!\d)", re.I)
+ENGLISH_FIGURE = re.compile(r"^\s*(?:Fig(?:ure)?\.?)\s*\d", re.I)
+ENGLISH_CONTINUATION = re.compile(r"^\s*[a-z][A-Za-z-]{1,}\b")
 CONTINUED = re.compile(r"^(?:续表|表\d+[（(]?续)|(?:continued[.)]|\bcont\.)$", re.I)
 REFERENCE = re.compile(r"^(?:如?所示|中[的为有]|给出|可以看出|说明了|shows?\b|illustrates?\b)", re.I)
 HEADING = re.compile(r"^(\d{1,2}(?:[.．]\d{1,2}){0,3})[\s、.．]*([A-Za-z\u3400-\u9fff].{1,59})$")
@@ -204,8 +206,8 @@ def after_caption(line, rules, height):
     return None
 
 
-def caption_lines(group, lines, asset, consumed):
-    """Include short centered continuation lines between or just below figure labels."""
+def caption_lines(group, lines, asset, consumed, *, wrap_english):
+    """Include nearby centered or clearly wrapped figure-caption lines."""
     result = []
     for index, first in enumerate(group):
         result.append(first)
@@ -224,7 +226,34 @@ def caption_lines(group, lines, asset, consumed):
         if len(matches) == 1:
             result.append(matches[0])
             consumed.add(matches[0])
+        if wrap_english and ENGLISH_FIGURE.match(first.text):
+            extend_english_caption(result, first, lines, asset, limit, consumed)
     return result
+
+
+def extend_english_caption(result, first, lines, asset, limit, consumed):
+    anchor = first.bounds
+    while result[-1].bounds.top - anchor.top < anchor.height * 4:
+        previous = result[-1]
+        if previous.text.rstrip().endswith((".", "!", "?", "。", "！", "？")):
+            break
+        box = previous.bounds
+        matches = []
+        for line in lines:
+            candidate = line.bounds
+            if (line in consumed or not ENGLISH_CONTINUATION.match(line.text)
+                    or caption_id(line.text) or not 0 <= candidate.top - box.bottom <= max(16, box.height)
+                    or candidate.bottom > limit + 1 or horizontal_fit(candidate, asset) < .75
+                    or not .75 <= candidate.height / anchor.height <= 1.26
+                    or candidate.width > max(anchor.width * 1.22, asset.width)):
+                continue
+            centered = abs((candidate.left + candidate.right) / 2 - (anchor.left + anchor.right) / 2)
+            if centered <= max(16, asset.width * .11) or abs(candidate.left - anchor.left) <= anchor.height:
+                matches.append(line)
+        if len(matches) != 1:
+            break
+        result.append(matches[0])
+        consumed.add(matches[0])
 
 
 def inside(inner, outer):
@@ -312,7 +341,7 @@ def table_headers(grid, lines):
     return "|".join(words) if len(words) >= 3 else ""
 
 
-def infer_page(number, image, lines, figures=(), rules=(), *, source="embedded"):
+def infer_page(number, image, lines, figures=(), rules=(), *, source="embedded", wrap_english=True):
     width, height = image.size
     table_areas = {}
     caption_proposals = []
@@ -354,7 +383,7 @@ def infer_page(number, image, lines, figures=(), rules=(), *, source="embedded")
         group.sort(key=lambda l: l.bounds.top)
         target = areas[area].id if area else None
         if kind == "figure" and area:
-            group = caption_lines(group, lines, area, consumed)
+            group = caption_lines(group, lines, area, consumed, wrap_english=wrap_english)
         captions.append(block(number, "caption", enclosing_bounds(group), target=target,
                               label=f"{kind}:{label}", text="\n".join(line.text for line in group)))
 
@@ -417,7 +446,7 @@ def mark_continuations(pages):
     return tuple(result)
 
 
-def inspect_structure(source, data, numbers):
+def inspect_structure(source, data, numbers, *, wrap_english=True):
     requested = tuple(sorted(set(numbers)))
     total = len(data["pages"])
     if not requested or not all(1 <= number <= total for number in requested):
@@ -447,5 +476,6 @@ def inspect_structure(source, data, numbers):
                 lines = (native_lines(page, bitmap, extent) if page.get_rotation() in (0, 180) else as_lines(raw)
                          ) if native else indexed(number)
                 output.append(infer_page(number, image, lines or as_lines(raw),
-                                         figures, rules, source="embedded" if native else "archive"))
+                                         figures, rules, source="embedded" if native else "archive",
+                                         wrap_english=wrap_english))
     return tuple(page for page in mark_continuations(output) if page.number in requested)
