@@ -190,10 +190,13 @@ def validate_ir(path, *, check_assets=True):
                 type(data["schema_version"]) is not int or data["schema_version"] != VERSION):
             issue("version", "/schema_version", "不支持此结构交换版本")
         else:
-            for error in schema_validator().iter_errors(data):
-                issue("schema", pointer(error.absolute_path), error.message[:320])
-                if len(issues) >= MAX_ISSUES:
-                    break
+            try:
+                for error in schema_validator().iter_errors(data):
+                    issue("schema", pointer(error.absolute_path), error.message[:320])
+                    if len(issues) >= MAX_ISSUES:
+                        break
+            except RecursionError:
+                issue("schema", "", "结构交换 JSON 嵌套过深")
             if count == 0:
                 pages = len(data["pages"])
                 assets = semantics(data, path.parent.resolve() if check_assets else None, issue)

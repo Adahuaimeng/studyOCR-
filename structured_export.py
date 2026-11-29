@@ -79,9 +79,16 @@ def math_fields(value):
     latex = latex_markup(value)
     fields = {"latex": latex}
     try:
-        fields["math_tree"] = formula_nodes(latex)
+        tree = formula_nodes(latex)
     except ValueError:
-        pass
+        return fields
+    pending = [(tree, 0)]
+    while pending:
+        nodes, depth = pending.pop()
+        if depth > 24:
+            return fields
+        pending.extend((child, depth + 1) for node in nodes for child in node[1:] if isinstance(child, tuple))
+    fields["math_tree"] = tree
     return fields
 
 

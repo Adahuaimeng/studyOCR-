@@ -11,6 +11,7 @@ from PIL import Image
 from exports import save_docx_sheets
 from formula_export import confirmed_formulas, latex_source
 from ocr_core import Rect, Scan, TextKind, TextLine
+from structured_export import math_fields
 from study import BlockFormat, Extraction, StructuredBlock, StudyDraft, StudyPage, rotate_page, write_draft
 from tests.formula_trial import category, grade
 
@@ -86,6 +87,8 @@ class FormulaExportTest(unittest.TestCase):
         self.assertEqual(grade("x=1", ""), "review")
 
     def test_word_sum_keeps_editable_symbol_and_both_limits(self):
+        long_chain = "x" + "^{2}" * 70
+        self.assertEqual(math_fields(long_chain), {"latex": long_chain})
         page = fixture()
         page.blocks = (StructuredBlock(Rect(20, 20, 170, 80), TextKind.PRINTED, BlockFormat.EQUATION,
                                        r"\sum _{n=0} ^{5}n"),)

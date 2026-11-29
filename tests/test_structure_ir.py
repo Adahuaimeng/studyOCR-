@@ -74,6 +74,14 @@ class StructureIrTest(TestCase):
         self.assertEqual(json.loads(result.stdout)["issues"][0]["code"], "version")
         self.path.write_text('{"schema_version":1,"schema_version":1}', encoding="utf-8")
         self.assertEqual(validate_ir(self.path)["issues"][0]["code"], "input")
+        deep = [["text", "x"]]
+        for _ in range(170):
+            deep = [["root", deep]]
+        self.data["schema_version"] = 1
+        self.figure["fragments"] = [{"text": "x", "latex": "x", "math_tree": deep}]
+        result = self.validate(check_assets=False)
+        self.assertFalse(result["valid"])
+        self.assertEqual(result["issues"][0]["code"], "schema")
 
     def test_external_exporter_runs_in_isolation(self):
         self.data["format"] = "studyocr.document"
