@@ -18,6 +18,8 @@ python -X utf8 -m tests.batch_volume_trial '.\发布 版本八\千页试用' --s
 
 百页组执行真实 OCR 和进程强制关停，随后核查工作稿及照片 PDF。千页组用模拟 OCR 验证队列和分册，两个组的耗时与峰值分别记录。
 
+9.1 的规则校准和新资料盲测使用 `python -X utf8 -m tests.rule_baseline`。输入冻结、指标和复跑命令见 [识别与结构评测基线](../识别与结构评测基线.md)。
+
 ```powershell
 python -m tests.baseline --real --report "$env:TEMP\studyocr-baseline.json"
 python -m tests.baseline --warm --portable ".\发布 版本三\StudyOCR-1.2.0-win-x64\ocr-cli.exe"
