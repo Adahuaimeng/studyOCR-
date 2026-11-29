@@ -47,22 +47,72 @@ def image(asset, folder, label):
     return f'<img alt="{escape(label)}" src="data:image/png;base64,{b64encode(data).decode("ascii")}">'
 
 
+def math_row(nodes, depth=0):
+    if not isinstance(nodes, list) or not nodes or depth > 24:
+        raise ValueError("不支持的公式结构")
+    built = []
+    for node in nodes:
+        match node:
+            case ["text", str(value)]:
+                if not value.isspace():
+                    tag = "mn" if value.isdecimal() else "mi" if value.isalpha() else "mo"
+                    built.append(f"<{tag}>{escape(value)}</{tag}>")
+            case ["group", content]:
+                built.append(math_row(content, depth + 1))
+            case ["root", content]:
+                built.append(f"<msqrt>{math_row(content, depth + 1)}</msqrt>")
+            case ["fraction" | "sub" | "sup" as name, first, second]:
+                tag = {"fraction": "mfrac", "sub": "msub", "sup": "msup"}[name]
+                built.append(f"<{tag}>{math_row(first, depth + 1)}{math_row(second, depth + 1)}</{tag}>")
+            case _:
+                raise ValueError("不支持的公式节点")
+    return "<mrow>" + "".join(built) + "</mrow>"
+
+
+def fragment_markup(part):
+    if not part.get("latex"):
+        return escape(part["text"])
+    if "math_tree" in part:
+        try:
+            markup = math_row(part["math_tree"])
+        except ValueError:
+            pass
+        else:
+            return f'<math xmlns="http://www.w3.org/1998/Math/MathML">{markup}</math>'
+    return f'<code class="latex">{escape(part["latex"])}</code>'
+
+
 def fragments(record):
     parts = record.get("fragments")
     if not parts:
         return escape(record.get("text", ""))
-    return "".join(f'<code class="latex">{escape(part["latex"])}</code>' if part.get("latex")
-                   else escape(part["text"]) for part in parts)
+    return "".join(fragment_markup(part) for part in parts)
 
 
 def table_markup(table, folder):
+    source = table["rows"]
+    if not source or not source[0]:
+        raise ValueError("表格缺少单元格")
+    columns = len(source[0])
+    if any(len(row) != columns for row in source) or any(cell.get("merge_up") for cell in source[0]):
+        raise ValueError("表格的合并位置无效")
+    # Store the number of continuation rows following each cell in its column.
+    spans = [[0] * columns for _ in source]
+    for index in range(len(source) - 2, -1, -1):
+        for column, cell in enumerate(source[index + 1]):
+            if cell.get("merge_up"):
+                spans[index][column] = 1 + spans[index + 1][column]
     rows = []
-    for index, row in enumerate(table["rows"]):
+    for index, row in enumerate(source):
         tag = "th" if index == 0 and table["header"] else "td"
         cells = []
-        for cell in row:
+        for column, cell in enumerate(row):
+            if cell.get("merge_up"):
+                continue
             value = image(cell["asset"], folder, "单元格裁片") if "asset" in cell else fragments(cell)
-            cells.append(f"<{tag}>{value}</{tag}>")
+            extra = spans[index][column]
+            rowspan = f' rowspan="{extra + 1}"' if extra else ""
+            cells.append(f"<{tag}{rowspan}>{value}</{tag}>")
         rows.append("<tr>" + "".join(cells) + "</tr>")
     return "<table>" + "".join(rows) + "</table>"
 

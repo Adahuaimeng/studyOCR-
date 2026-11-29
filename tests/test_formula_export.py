@@ -81,6 +81,19 @@ class FormulaExportTest(unittest.TestCase):
         self.assertEqual(grade(r"\sin x^{2}", r"\sin   x^2"), "native")
         self.assertEqual(grade(r"\frac{1}{2}", r"{\dfrac{1}{2}}"), "native")
         self.assertEqual(grade(r"\frac{1}{2}", r"\frac{2}{1}"), "incorrect")
-        self.assertEqual(grade(r"\sum_{n=0}^{5}n", r"\sum_{n=0}^{5}n"), "display_only")
+        self.assertEqual(grade(r"\sum_{n=0}^{5}n", "∑_{n=0}^{5}n"), "native")
         self.assertEqual(category(r"\sum_{n=0}^{5}n"), "large_operator")
         self.assertEqual(grade("x=1", ""), "review")
+
+    def test_word_sum_keeps_editable_symbol_and_both_limits(self):
+        page = fixture()
+        page.blocks = (StructuredBlock(Rect(20, 20, 170, 80), TextKind.PRINTED, BlockFormat.EQUATION,
+                                       r"\sum _{n=0} ^{5}n"),)
+        with TemporaryDirectory() as folder:
+            target = Path(folder) / "sum.docx"
+            save_docx_sheets((page.export_sheet(),), target, auto_figures=False)
+            with ZipFile(target) as archive:
+                content = archive.read("word/document.xml").decode("utf-8")
+            self.assertIn("<m:sSup>", content)
+            self.assertIn("<m:sSub>", content)
+            self.assertIn("<m:t>∑</m:t>", content)

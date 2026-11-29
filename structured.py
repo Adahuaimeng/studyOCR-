@@ -199,7 +199,7 @@ def suggest_borderless(area, lines):
 
 
 _SYMBOLS = {
-    "pi": "π", "infty": "∞", "times": "×", "cdot": "·", "pm": "±",
+    "pi": "π", "infty": "∞", "times": "×", "cdot": "·", "pm": "±", "sum": "∑",
     "neq": "≠", "ne": "≠", "le": "≤", "ge": "≥", "in": "∈", "cup": "∪",
     "leq": "≤", "geq": "≥", "notin": "∉", "cap": "∩", "div": "÷", "approx": "≈",
     "sin": "sin", "cos": "cos", "tan": "tan", "ln": "ln", "log": "log",
@@ -241,6 +241,8 @@ def formula_nodes(value):
                 continue
             part = advance()
             if part in ("^", "_"):
+                while nodes and nodes[-1][0] == "text" and nodes[-1][1].isspace():
+                    nodes.pop()
                 if not nodes:
                     raise ValueError("上下标前缺少主体")
                 nodes.append(("sup" if part == "^" else "sub", (nodes.pop(),), group(depth)))
@@ -253,6 +255,8 @@ def formula_nodes(value):
                 if command not in _SYMBOLS:
                     raise ValueError(f"暂不支持公式命令 {part}")
                 nodes.append(("text", _SYMBOLS[command]))
+                while token is not None and token.isspace():
+                    advance()
             else:
                 nodes.append(("text", part))
         return tuple(nodes)

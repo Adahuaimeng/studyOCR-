@@ -77,6 +77,17 @@ class StructureIrTest(TestCase):
 
     def test_external_exporter_runs_in_isolation(self):
         self.data["format"] = "studyocr.document"
+        self.page["blocks"].append({"id": "merged", "kind": "table", "text": "", **self.position,
+                                    "table": {"header": True, "rows": [
+                                        [{"text": "组别"}, {"text": "数值"}],
+                                        [{"text": "", "merge_up": True}, {"text": "甲"}],
+                                        [{"text": "", "merge_up": True}, {"text": "乙"}],
+                                        [{"text": "另组"}, {"text": "分数", "fragments": [
+                                            {"text": "", "latex": r"\frac{1}{2}", "math_tree": [
+                                                ["fraction", [["text", "1"]], [["text", "2"]]]]},
+                                            {"text": "", "latex": "<旧稿>"},
+                                        ]}],
+                                    ]}})
         self.data["pages"].append(dict(self.page, number=2, source_page=1, blocks=[]))
         self.assertTrue(self.validate()["valid"])
         example = Path(__file__).resolve().parents[1] / "examples" / "ir_to_html.py"
@@ -88,3 +99,7 @@ class StructureIrTest(TestCase):
         self.assertLess(markup.index("<h2>原页 2"), markup.index("<h2>原页 1"))
         self.assertIn("&lt;script&gt;", markup)
         self.assertIn("data:image/png;base64,", markup)
+        self.assertIn('<th rowspan="3">组别</th>', markup)
+        self.assertIn("<tr><td>甲</td></tr><tr><td>乙</td></tr>", markup)
+        self.assertIn("<mfrac><mrow><mn>1</mn></mrow><mrow><mn>2</mn></mrow></mfrac>", markup)
+        self.assertIn('<code class="latex">&lt;旧稿&gt;</code>', markup)

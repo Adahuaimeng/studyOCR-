@@ -67,6 +67,20 @@
         "input_bounds": {"$ref": "#/$defs/rect"}
       }
     },
+    "mathTree": {
+      "type": "array", "minItems": 1, "maxItems": 700,
+      "items": {
+        "type": "array",
+        "oneOf": [
+          {"prefixItems": [{"const": "text"}, {"type": "string", "minLength": 1, "maxLength": 700}],
+           "minItems": 2, "items": false},
+          {"prefixItems": [{"enum": ["group", "root"]}, {"$ref": "#/$defs/mathTree"}],
+           "minItems": 2, "items": false},
+          {"prefixItems": [{"enum": ["fraction", "sub", "sup"]}, {"$ref": "#/$defs/mathTree"}, {"$ref": "#/$defs/mathTree"}],
+           "minItems": 3, "items": false}
+        ]
+      }
+    },
     "fragment": {
       "allOf": [{"$ref": "#/$defs/position"}],
       "type": "object",
@@ -74,6 +88,7 @@
       "properties": {
         "text": {"type": "string"},
         "latex": {"type": "string"},
+        "math_tree": {"$ref": "#/$defs/mathTree"},
         "state": {"type": "string"},
         "current_text": {"type": "string"},
         "source_text": {"type": "string"}

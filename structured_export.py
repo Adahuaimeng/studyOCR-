@@ -20,7 +20,7 @@ from question_regions import QuestionRole
 from structure_ir import FORMAT, VERSION
 from study import reviewed_line
 from study_notebook import EntryMode
-from structured import cell_crop_bounds, cell_fragments, table_data
+from structured import cell_crop_bounds, cell_fragments, formula_nodes, table_data
 
 
 TEMPLATES = {"research": "论文阅读", "notes": "笔记整理", "report": "报告归档"}
@@ -75,8 +75,18 @@ def asset(root, number, name, image, bounds, position):
     return {"path": path, **position}
 
 
+def math_fields(value):
+    latex = latex_markup(value)
+    fields = {"latex": latex}
+    try:
+        fields["math_tree"] = formula_nodes(latex)
+    except ValueError:
+        pass
+    return fields
+
+
 def fragments(pieces, position):
-    return [{"text": piece.text, **({"latex": latex_markup(piece.latex)} if piece.latex else {}),
+    return [{"text": piece.text, **(math_fields(piece.latex) if piece.latex else {}),
              **({"state": piece.state, "source_text": piece.source_text} if piece.state != "text" else {}),
              **position(piece.bounds)}
             for piece in pieces]
@@ -94,7 +104,7 @@ def table_record(item, crop, index):
                 entry = {"text": "", "merge_up": True}
             else:
                 entry = {"text": value, "fragments": [
-                    {"text": text, **({"latex": latex_markup(text)} if math else {})}
+                    {"text": text, **(math_fields(text) if math else {})}
                     for math, text in cell_fragments(value)]}
             records.append(entry)
         cells.append(records)
