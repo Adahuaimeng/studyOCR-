@@ -48,6 +48,25 @@ def content_of(path):
 
 
 class WorksheetTest(unittest.TestCase):
+    def test_teacher_answer_pictures_keep_their_question_number_when_split(self):
+        data = BytesIO()
+        Image.new("RGB", (650, 500), "blue").save(data, format="PNG")
+        picture = Content(Role.ANSWER, png=data.getvalue(), size=(650, 500))
+        questions = ((Content(Role.STEM, text="问题一"), *([picture] * 4)),)
+        with TemporaryDirectory() as folder:
+            pdf, docx = Path(folder) / "teacher.pdf", Path(folder) / "teacher.docx"
+            save_pdf(pdf, questions, "教师版")
+            save_word(docx, questions, "教师版")
+            pages = PdfReader(pdf).pages
+            self.assertGreater(len(pages), 1)
+            for page in pages:
+                if len(page.images):
+                    self.assertIn("第1题", page.extract_text().replace(" ", ""))
+            paragraphs = Document(docx).paragraphs
+            labels = [p for p in paragraphs if p.text == "第1题 · 答案"]
+            self.assertEqual(len(labels), 4)
+            self.assertTrue(all(p.paragraph_format.keep_with_next for p in labels))
+
     def test_paired_word_and_pdf_share_order_without_copying_hidden_content(self):
         stem_a = Rect(18, 26, 224, 49)
         stem_b = Rect(18, 26, 232, 49)

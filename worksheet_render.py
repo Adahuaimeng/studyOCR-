@@ -27,8 +27,8 @@ def paragraph_items(questions):
         yield "heading", f"第{number}题", None
         previous = None
         for part in question:
-            if part.role in (Role.ANSWER, Role.ANALYSIS) and part.role != previous:
-                yield "callout_label", ROLE_LABELS[part.role], None
+            if part.role in (Role.ANSWER, Role.ANALYSIS) and (part.role != previous or part.png):
+                yield "callout_label", f"第{number}题 · {ROLE_LABELS[part.role]}", None
             previous = part.role
             if part.png:
                 yield "picture", "", part
